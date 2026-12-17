@@ -3,6 +3,29 @@
 // 차분한 추천 색 (사진이 없는 날 고르는 색)
 export const PALETTE = ['#d99a94', '#e2ad7e', '#d8c27a', '#9cc392', '#7fb8a8', '#86a9d4', '#a497cc', '#c995b5', '#a9a093'];
 
+export function loadSrc(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('사진을 읽지 못했어요'));
+    img.src = src;
+  });
+}
+
+// 연력 칸 모양(3:2)으로, 사용자가 고른 위치(pos: 0~100%)를 기준으로 잘라 작은 썸네일을 만든다
+export function cropThumb(img, pos = { x: 50, y: 50 }, w = 96, h = 64) {
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const scale = Math.max(w / iw, h / ih);
+  const sw = w / scale, sh = h / scale;
+  const sx = (iw - sw) * (pos.x / 100);
+  const sy = (ih - sh) * (pos.y / 100);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.82);
+}
+
 export function loadImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
