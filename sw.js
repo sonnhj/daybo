@@ -1,6 +1,6 @@
 // 오프라인에서도 열리도록 앱 파일을 저장해 둔다. 파일을 고치면 VERSION을 올린다.
 const VERSION = 'daybo-v1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'image.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'db.js', 'image.js', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
