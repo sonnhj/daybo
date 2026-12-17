@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f3ee">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Daybo">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <title>Daybo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <button class="icon-btn" id="prevYear" aria-label="이전 해">‹</button>
+    <h1 id="yearTitle">2027</h1>
+    <button class="icon-btn" id="nextYear" aria-label="다음 해">›</button>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="menuBtn" aria-label="메뉴">⋯</button>
+  </header>
+
+  <div id="backupNotice" class="notice hidden"></div>
+
+  <main class="paper">
+    <div class="board" id="board"></div>
+  </main>
+
+  <div id="overlay" class="overlay hidden"></div>
+  <section id="sheet" class="sheet hidden" role="dialog" aria-modal="true"></section>
+
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  <input type="file" id="coverInput" accept="image/*" hidden>
+  <input type="file" id="importInput" accept="application/json,.json" hidden>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
