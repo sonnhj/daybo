@@ -84,7 +84,7 @@ function renderBoard() {
         const f = featuredItem(day);
         if (color) {
           cell.classList.add('filled');
-          cell.style.background = color;
+          cell.style.backgroundColor = color;
         } else if (!f) {
           cell.classList.add('written-only');
         }
@@ -132,7 +132,6 @@ $('#board').addEventListener('click', e => {
 $('#prevYear').addEventListener('click', () => { state.year--; renderBoard(); });
 $('#nextYear').addEventListener('click', () => { state.year++; renderBoard(); });
 $('#menuBtn').addEventListener('click', openMenu);
-$('#todayBtn').addEventListener('click', () => { state.year = Number(todayKey().slice(0, 4)); renderBoard(); openEditor(todayKey()); });
 
 // ---------- 시트 공통 ----------
 let onSheetClose = null;
@@ -203,7 +202,7 @@ function itemRowHTML(item, i, _arr, editable = false, featuredId = null, many = 
     <div class="item">
       ${coverHTML(item, 'thumb')}
       <div class="meta">
-        <div class="kind">${esc(k.label)}</div>
+        ${item.kind !== 'etc' ? `<div class="kind">${esc(k.label)}</div>` : ''}
         <div class="title">${esc(item.title)}</div>
         ${sub ? `<div class="sub">${sub}</div>` : ''}
       </div>
@@ -372,12 +371,13 @@ function shiftDate(key, delta) {
 function formHTML() {
   return `
     <div class="item-form">
-      <div class="row">
-        ${KINDS.map(k => `<button class="chip-btn ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
-      </div>
       <div class="row" style="flex-wrap:nowrap">
         <button class="cover-pick" data-act="cover">${form.cover ? `<img src="${form.cover}" alt="">` : '표지<br>사진'}</button>
         <input type="text" id="itemTitle" placeholder="제목" value="${esc(form.title)}" maxlength="80">
+      </div>
+      <div class="row">
+        ${KINDS.filter(k => k.id !== 'etc').map(k => `<button class="chip-btn ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
+        <span class="hint">종류는 안 골라도 돼요</span>
       </div>
       <div class="row rating">
         ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
@@ -405,14 +405,14 @@ $('#sheet').addEventListener('click', async e => {
     case 'color': draft.color = btn.dataset.color; renderEditor(); break;
     case 'photo': $('#photoInput').click(); break;
     case 'clear-look': draft.photo = null; draft.photoPos = null; draft.thumb = null; draft.color = null; renderEditor(); break;
-    case 'open-form': form = { kind: 'book', title: '', cover: null, color: null, rating: 0, memo: '' }; renderEditor(); setTimeout(() => $('#itemTitle')?.focus(), 50); break;
+    case 'open-form': form = { kind: null, title: '', cover: null, color: null, rating: 0, memo: '' }; renderEditor(); setTimeout(() => $('#itemTitle')?.focus(), 50); break;
     case 'close-form': form = null; renderEditor(); break;
-    case 'kind': form.kind = btn.dataset.kind; renderEditor(); break;
+    case 'kind': form.kind = form.kind === btn.dataset.kind ? null : btn.dataset.kind; renderEditor(); break;
     case 'rate': { const n = Number(btn.dataset.n); form.rating = form.rating === n ? 0 : n; renderEditor(); break; }
     case 'cover': $('#coverInput').click(); break;
     case 'add-item': {
       if (!form.title.trim()) { toast('제목을 적어 주세요'); $('#itemTitle')?.focus(); return; }
-      const item = { id: uid(), kind: form.kind, title: form.title.trim(), cover: form.cover, color: form.color || kindOf(form.kind).color, rating: form.rating, memo: form.memo.trim() };
+      const item = { id: uid(), kind: form.kind || 'etc', title: form.title.trim(), cover: form.cover, color: form.color || kindOf(form.kind || 'etc').color, rating: form.rating, memo: form.memo.trim() };
       draft.items.push(item);
       draft.featured = item.id; // 마지막에 추가한 것이 위에 보인다
       form = null;
