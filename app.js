@@ -782,17 +782,15 @@ function lastBackupText() {
   return `마지막 백업 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 }
 
+// 백업 안내: 띠 대신 ⋯ 버튼에 작은 점. 30일이 지났고 그 뒤로 기록이 바뀐 경우에만
 function renderBackupNotice() {
-  const el = $('#backupNotice');
+  $('#backupNotice').classList.add('hidden');
   const v = localStorage.getItem(LAST_BACKUP);
-  const stale = !v || Date.now() - new Date(v).getTime() > 7 * 24 * 3600 * 1000;
-  if (state.days.size >= 3 && stale) {
-    el.innerHTML = `<span>${v ? '백업한 지 일주일 지남' : '기록을 잃지 않게 백업해 두기'}</span><button id="noticeBackup">백업</button>`;
-    el.classList.remove('hidden');
-    $('#noticeBackup').onclick = exportBackup;
-  } else {
-    el.classList.add('hidden');
-  }
+  const last = v ? new Date(v).getTime() : 0;
+  const changed = [...state.days.values()].some(d => d.updatedAt && new Date(d.updatedAt).getTime() > last);
+  const due = state.days.size >= 3 && changed && Date.now() - last > 30 * 24 * 3600 * 1000;
+  $('#menuBtn').classList.toggle('has-dot', due);
+  return due;
 }
 
 async function exportBackup() {
@@ -843,19 +841,24 @@ $('#importInput').addEventListener('change', async e => {
 // ---------- 메뉴 ----------
 function openMenu() {
   draft = null;
+  const due = renderBackupNotice();
   showSheet(`
-    <div class="sheet-head"><button class="text-btn" data-act="close">닫기</button><span class="spacer"></span><h2>메뉴</h2><span class="spacer"></span><span class="text-btn" aria-hidden="true"></span></div>
-    <div class="menu-list">
-      <button data-act="export">백업 파일 만들기<span class="desc">${lastBackupText()}</span></button>
-      <button data-act="import">백업 파일 불러오기<span class="desc">다른 폰으로 옮기거나 되살릴 때</span></button>
-      <button data-act="howto">홈 화면에 추가하는 법</button>
+    <div class="m-nav">
+      <button class="m-circle" data-act="close" aria-label="닫기">${ICON.x}</button>
+      <div class="m-title">메뉴</div><span></span>
     </div>
-    <div id="howto" class="small-note hidden" style="line-height:1.7;margin-top:12px">
+    <div class="m-list m-menu">
+      <button class="m-row" data-act="export"><span class="m-row-t"><b>백업 파일 만들기</b><small>${lastBackupText()}</small></span>${due ? '<i class="m-dot"></i>' : ''}</button>
+      <button class="m-row" data-act="import"><span class="m-row-t"><b>백업 파일 불러오기</b><small>다른 폰으로 옮기거나 되살릴 때</small></span></button>
+      <button class="m-row" data-act="howto"><span class="m-row-t"><b>홈 화면에 추가하는 법</b></span></button>
+    </div>
+    <div id="howto" class="m-card m-howto hidden">
       <b>아이폰(사파리)</b>: 아래 공유 버튼 → ‘홈 화면에 추가’<br>
       <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → ‘홈 화면에 추가’ 또는 ‘앱 설치’<br>
-      기록은 이 폰 안에만 저장돼요. 가끔 백업 파일을 만들어 두세요.
+      기록은 이 폰 안에만 저장돼요. 한 달에 한 번쯤 백업 파일을 만들어 두세요.
     </div>
   `);
+  $('#sheet').classList.add('m');
   $('#sheet').onclick = e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'close') hideSheet();
