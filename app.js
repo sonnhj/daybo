@@ -4,13 +4,14 @@ import { PALETTE, loadImage, loadSrc, resize, extractColor, cropThumb } from './
 // ---------- 기본 ----------
 const KINDS = [
   { id: 'book', label: '책', color: '#c98a6b' },
-  { id: 'movie', label: '영화', color: '#6f8fb8' },
-  { id: 'drama', label: '드라마', color: '#8f7fb8' },
+  { id: 'video', label: '영상', color: '#6f8fb8' },
   { id: 'show', label: '공연', color: '#b8798f' },
   { id: 'exhibit', label: '전시', color: '#7aa896' },
   { id: 'etc', label: '기타', color: '#a39a8c' },
 ];
-const kindOf = id => KINDS.find(k => k.id === id) || KINDS[KINDS.length - 1];
+// 예전 '영화'·'드라마' 기록은 '영상'으로 본다
+const normKind = id => (id === 'movie' || id === 'drama') ? 'video' : id;
+const kindOf = id => KINDS.find(k => k.id === normKind(id)) || KINDS[KINDS.length - 1];
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const MAX_TEXT = 200;
 
@@ -80,8 +81,9 @@ function renderBoard() {
 
       if (day) {
         filledCount++;
-        const f = featuredItem(day);
         const look = lookOf(day);
+        // 표지를 고른 날만 칸이 길어지고, 사진·색을 고르면 보통 칸
+        const f = look === 'cover' ? featuredItem(day) : null;
         if (!look) cell.classList.add('written-only');
         else if (!f && look === 'color') {
           cell.classList.add('filled');
@@ -93,9 +95,7 @@ function renderBoard() {
         }
         if (f) {
           cell.classList.add('tall', 'filled');
-          cell.innerHTML = look === 'photo' ? `<img class="cover" src="${day.photo}" style="${dayPhotoStyle(day)}" alt="">`
-            : look === 'color' ? `<span class="cover" style="background:${day.color}"></span>`
-            : coverHTML(f, 'cover');
+          cell.innerHTML = coverHTML(f, 'cover');
           if (day.items.length > 1) cell.insertAdjacentHTML('beforeend', `<span class="count">${day.items.length}</span>`);
         }
       }
@@ -309,11 +309,11 @@ function renderEditor() {
       <span class="tile cover-tile">${coverHTML(f, 'mini')}</span><span class="cap">표지</span></button>`);
   tiles.push(draft.photo
     ? `<button class="look ${look === 'photo' ? 'on' : ''}" data-act="pick-photo" aria-label="사진">
-        <span class="tile ${f ? 'tall-tile' : ''}"><img src="${draft.photo}" style="${dayPhotoStyle(draft)}" alt=""></span><span class="cap">사진</span></button>`
+        <span class="tile "><img src="${draft.photo}" style="${dayPhotoStyle(draft)}" alt=""></span><span class="cap">사진</span></button>`
     : `<button class="look" data-act="photo" aria-label="사진 올리기">
-        <span class="tile empty ${f ? 'tall-tile' : ''}">＋</span><span class="cap">사진</span></button>`);
+        <span class="tile empty ">＋</span><span class="cap">사진</span></button>`);
   PALETTE.forEach(c => tiles.push(`<button class="look ${look === 'color' && draft.color === c ? 'on' : ''}" data-act="color" data-color="${c}" aria-label="색">
-      <span class="tile ${f ? 'tall-tile' : ''}" style="background:${c}"></span></button>`));
+      <span class="tile " style="background:${c}"></span></button>`));
 
   const lookNote = look === 'photo'
     ? `<div class="look-note">한 번 더 누르면 위치 조정</div>`
@@ -367,15 +367,14 @@ function renderEditor() {
 
 // 사진 위치 맞추기: 연력 칸과 같은 비율의 틀에서 끌어서 맞춘다
 function renderCrop() {
-  const tall = !!featuredItem(draft);
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
     <div class="sheet-head">
       <button class="text-btn" data-act="crop-cancel">취소</button>
-      <span class="spacer"></span><h2>사진 위치 맞추기</h2><span class="spacer"></span>
+      <span class="spacer"></span><div class="head-title"><h2>사진 위치 맞추기</h2><span class="head-date">${dateLabel(draft.date)}</span></div><span class="spacer"></span>
       <button class="text-btn primary" data-act="crop-done">완료</button>
     </div>
-    <div class="crop-frame ${tall ? 'tall' : ''}" id="pv"><img id="pvImg" src="${draft.photo}" style="${photoStyle(crop, crop.z)}" alt="" draggable="false"></div>
+    <div class="crop-frame" id="pv"><img id="pvImg" src="${draft.photo}" style="${photoStyle(crop, crop.z)}" alt="" draggable="false"></div>
     <div class="look-note center">끌어서 위치 · 두 손가락으로 확대</div>
     <div class="crop-actions">
       <button class="chip-btn" data-act="photo">다른 사진으로 바꾸기</button>
@@ -432,7 +431,7 @@ function renderItemForm() {
     <div class="grabber"></div>
     <div class="sheet-head">
       <button class="text-btn" data-act="close-form">취소</button>
-      <span class="spacer"></span><h2>${editing ? '감상 기록' : '감상 기록 추가'}</h2><span class="spacer"></span>
+      <span class="spacer"></span><div class="head-title"><h2>${editing ? '감상 기록' : '감상 기록 추가'}</h2><span class="head-date">${dateLabel(draft.date)}</span></div><span class="spacer"></span>
       <button class="text-btn primary ${form.title.trim() ? '' : 'dim'}" id="itemDone" data-act="item-done">${editing ? '완료' : '추가'}</button>
     </div>
     <div class="item-edit">
@@ -440,14 +439,14 @@ function renderItemForm() {
       <div class="fields">
         <input type="text" id="itemTitle" placeholder="제목" value="${esc(form.title)}" maxlength="80">
         <div class="kinds">
-          ${KINDS.filter(k => k.id !== 'etc').map(k => `<button class="chip-btn small ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
+          ${KINDS.map(k => `<button class="chip-btn small ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
+        </div>
+        <div class="row rating">
+          ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
         </div>
       </div>
     </div>
-    <div class="row rating">
-      ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
-    </div>
-    <input type="text" id="itemMemo" class="memo" placeholder="한 줄 감상" value="${esc(form.memo)}" maxlength="60">
+    <input type="text" id="itemMemo" class="memo" placeholder="한 줄 감상" value="${esc(form.memo)}" maxlength="100">
     ${editing && many ? `<button class="chip-btn ${draft.featured === form.id ? 'on' : ''}" data-act="feature" style="margin-top:14px">${draft.featured === form.id ? '✓ 달력에 보이는 중' : '달력에 이 표지 보이기'}</button>` : ''}
     ${editing ? `<button class="link-danger" data-act="remove-item">${form.delArmed ? '한 번 더 눌러서 지우기' : '지우기'}</button>` : ''}
   `;
@@ -521,7 +520,7 @@ $('#sheet').addEventListener('click', async e => {
     case 'edit-item': {
       const it = draft.items.find(i => i.id === btn.dataset.id);
       if (!it) return;
-      form = { ...it, kind: it.kind === 'etc' ? null : it.kind };
+      form = { ...it, kind: it.kind ? normKind(it.kind) : null };
       sub = 'item'; renderEditor(); break;
     }
     case 'close-form': form = null; sub = null; renderEditor(); break;
@@ -531,7 +530,7 @@ $('#sheet').addEventListener('click', async e => {
     case 'feature': draft.featured = form.id; renderEditor(); break;
     case 'item-done': {
       if (!form.title.trim()) { toast('제목을 적어 주세요'); $('#itemTitle')?.focus(); return; }
-      const kind = form.kind || 'etc';
+      const kind = form.kind || null;
       const item = { id: form.id || uid(), kind, title: form.title.trim(), cover: form.cover, color: form.color || kindOf(kind).color, rating: form.rating, memo: (form.memo || '').trim() };
       const i = draft.items.findIndex(x => x.id === item.id);
       if (i >= 0) draft.items[i] = item;
@@ -713,6 +712,13 @@ async function start() {
   try {
     const all = await getAllDays();
     all.forEach(d => state.days.set(d.date, d));
+    // 예전 9색 → 새 6색
+    const OLD9 = ['#d99a94', '#e2ad7e', '#d8c27a', '#9cc392', '#7fb8a8', '#86a9d4', '#a497cc', '#c995b5', '#a9a093'];
+    const TO6 = [0, 0, 1, 2, 2, 3, 4, 4, 5];
+    for (const d of all) {
+      const i = OLD9.indexOf(d.color);
+      if (i >= 0) { d.color = PALETTE[TO6[i]]; await putDay(d); }
+    }
     for (const d of all.filter(d => d.photo && !d.thumb)) {
       d.thumb = cropThumb(await loadSrc(d.photo), d.photoPos || undefined, d.photoZoom || 1);
       await putDay(d);

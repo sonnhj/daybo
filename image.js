@@ -1,7 +1,7 @@
 // 사진 줄이기와 칸 색 뽑기.
 
 // 차분한 추천 색 (사진이 없는 날 고르는 색)
-export const PALETTE = ['#d99a94', '#e2ad7e', '#d8c27a', '#9cc392', '#7fb8a8', '#86a9d4', '#a497cc', '#c995b5', '#a9a093'];
+export const PALETTE = globalThis.DAYBO_PALETTE || ['#f2a48e', '#eed589', '#a9d59a', '#8dbbe6', '#ada3e4', '#d6cdbf'];
 
 export function loadSrc(src) {
   return new Promise((resolve, reject) => {
