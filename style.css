@@ -751,10 +751,10 @@ html, body, button, a, .cell { touch-action: manipulation; }
 .m-ttag { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-l2); margin: 0 4px 10px; }
 .m-ttag i { width: 8px; height: 8px; border-radius: 2px; background: #dcdce1; box-shadow: 0 0 0 1px #c9c9cf; }
 /* 보기: 날짜 넘길 때 옆에서 들어오기 */
-@keyframes from-r { from { transform: translateX(28px); opacity: 0; } }
-@keyframes from-l { from { transform: translateX(-28px); opacity: 0; } }
-.m-body.from-r { animation: from-r .22s ease-out; }
-.m-body.from-l { animation: from-l .22s ease-out; }
+@keyframes from-r { from { transform: translateX(48px); opacity: 0; } }
+@keyframes from-l { from { transform: translateX(-48px); opacity: 0; } }
+.m-body.from-r { animation: from-r .28s cubic-bezier(.2,.8,.2,1); }
+.m-body.from-l { animation: from-l .28s cubic-bezier(.2,.8,.2,1); }
 .sheet.m-view { touch-action: pan-y; }
 
 /* 메인 3쪽: 감상 · 기간 모아 보기 */
@@ -773,8 +773,8 @@ html, body, button, a, .cell { touch-action: manipulation; }
 .pg-strip .t-img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pg-empty { margin-top: 8px; padding: 40px 20px; border-radius: 16px; background: var(--m-card); text-align: center; font-size: 15px; color: var(--m-ink); }
 .pg-empty small { display: block; margin-top: 6px; font-size: 13px; color: var(--m-l2); }
-.pg.from-r, .board.from-r { animation: from-r .22s ease-out; }
-.pg.from-l, .board.from-l { animation: from-l .22s ease-out; }
+.pg.from-r, .board.from-r { animation: from-r .28s cubic-bezier(.2,.8,.2,1); }
+.pg.from-l, .board.from-l { animation: from-l .28s cubic-bezier(.2,.8,.2,1); }
 .paper { touch-action: pan-y; }
 .pager { position: fixed; z-index: 15; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 80px); display: flex; gap: 2px; padding: 4px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.92); }
 .pager button { width: 18px; height: 18px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
@@ -793,3 +793,11 @@ html, body, button, a, .cell { touch-action: manipulation; }
 /* 옆으로 밀기: 애니메이션 중에도 화면이 옆으로 스크롤되지 않게 */
 html, body { overflow-x: hidden; overscroll-behavior-x: none; }
 .paper, #sheet { overflow-x: clip; }
+
+/* 감상·기간 페이지: 내용이 적어도 화면 전체가 세로로만 움직이게 */
+html { overflow-x: clip; }
+.paper { min-height: 100vh; min-height: 100dvh; }
+.pg { max-width: 100%; overflow-x: clip; touch-action: pan-y; }
+.pg-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pg-cv, .pg-trip { min-width: 0; }
+.pg-trip b, .pg-trip small { overflow-wrap: anywhere; }
