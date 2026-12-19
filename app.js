@@ -235,24 +235,50 @@ function goPage(p) {
 $('#pager').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) goPage(Number(b.dataset.p)); });
 $('#pageCovers').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) openView(b.dataset.key); });
 $('#pageTrips').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) openView(b.dataset.key); });
-{
-  let sx = null, sy = null;
-  const paper = document.querySelector('.paper');
-  paper.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
-  paper.addEventListener('touchend', e => {
-    if (sx === null) return;
-    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    sx = null;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
-    goPage(state.page + (dx < 0 ? 1 : -1));
+// 옆으로 밀기: 처음 10px 움직인 방향으로 가로/세로를 정하고, 가로일 때만 손가락을 따라 살짝 움직임.
+// 가로로 스크롤되는 줄(표지·색 줄) 안에서 시작한 손짓은 넘기기로 보지 않음.
+function swipe(el, getTarget, onSwipe) {
+  let sx = 0, sy = 0, axis = null, live = false, tg = null;
+  const reset = () => { if (tg) { tg.style.transition = 'transform .18s ease-out'; tg.style.transform = ''; } };
+  el.addEventListener('touchstart', e => {
+    live = e.touches.length === 1 && (el !== document.body || !e.target.closest('#sheet, #overlay')) && !e.target.closest('.m-shelf, .swatches, .looks, .shelf, input, textarea');
+    if (!live) return;
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; axis = null;
+    tg = getTarget(); if (tg) tg.style.transition = '';
   }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!live) return;
+    const t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (!axis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    }
+    if (axis !== 'x') return;
+    e.preventDefault();
+    if (tg) tg.style.transform = `translateX(${dx * 0.35}px)`;
+  }, { passive: false });
+  el.addEventListener('touchend', e => {
+    if (!live) return; live = false;
+    const dx = e.changedTouches[0].clientX - sx;
+    if (axis === 'x' && Math.abs(dx) >= 50) { if (tg) { tg.style.transition = ''; tg.style.transform = ''; } onSwipe(dx < 0 ? 1 : -1); }
+    else reset();
+  }, { passive: true });
+  el.addEventListener('touchcancel', () => { live = false; reset(); }, { passive: true });
 }
+swipe(document.body,
+  () => state.page === 0 ? $('#board') : $(state.page === 1 ? '#pageCovers' : '#pageTrips'),
+  d => { const p = state.page + d; if (p >= 0 && p <= 2) goPage(p); });
 
 $('#prevYear').addEventListener('click', () => { state.year--; renderBoard(); });
 $('#nextYear').addEventListener('click', () => { state.year++; renderBoard(); });
 $('#menuBtn').addEventListener('click', openMenu);
 
 // ---------- 시트 공통 ----------
+// 지난 날 보기에서 옆으로 밀어 전날·다음 날 (시트가 보기 화면일 때만)
+let viewKey = null;
+swipe($('#sheet'),
+  () => $('#sheet').classList.contains('m-view') ? $('#sheet .m-body') : null,
+  d => { if ($('#sheet').classList.contains('m-view') && viewKey) moveView(viewKey, d); });
 let onSheetClose = null;
 function showSheet(html, onClose) {
   $('#sheet').className = 'sheet';
@@ -345,16 +371,7 @@ function openView(key, askDelete = false, dir = 0) {
   `);
   $('#sheet').classList.add('m', 'm-view');
   if (dir) $('#sheet .m-body').classList.add(dir > 0 ? 'from-r' : 'from-l');
-  // 옆으로 밀어서 전날·다음 날
-  let sx = null, sy = null;
-  $('#sheet').ontouchstart = e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; };
-  $('#sheet').ontouchend = e => {
-    if (sx === null) return;
-    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-    sx = null;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    moveView(key, dx < 0 ? 1 : -1);
-  };
+  viewKey = key;
   $('#sheet').onclick = async e => {
     const btn = e.target.closest('[data-act]');
     if (!btn || btn.disabled) return;

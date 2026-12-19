@@ -789,3 +789,7 @@ html, body, button, a, .cell { touch-action: manipulation; }
 .m-menu .m-row-t b { font-weight: 500; }
 .m-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--m-ink); flex: none; }
 .m-howto { margin-top: 12px; font-size: 14px; line-height: 1.7; }
+
+/* 옆으로 밀기: 애니메이션 중에도 화면이 옆으로 스크롤되지 않게 */
+html, body { overflow-x: hidden; overscroll-behavior-x: none; }
+.paper, #sheet { overflow-x: clip; }
