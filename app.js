@@ -80,21 +80,22 @@ function renderBoard() {
 
       if (day) {
         filledCount++;
-        const color = cellColor(day);
         const f = featuredItem(day);
-        if (color) {
+        const look = lookOf(day);
+        if (!look) cell.classList.add('written-only');
+        else if (!f && look === 'color') {
           cell.classList.add('filled');
-          cell.style.backgroundColor = color;
-        } else if (!f) {
-          cell.classList.add('written-only');
-        }
-        if (day.thumb && !f) {
+          cell.style.backgroundColor = day.color;
+        } else if (!f && look === 'photo') {
           cell.classList.add('filled', 'photo');
-          cell.style.backgroundImage = `url(${day.thumb})`;
+          cell.style.backgroundColor = day.color || 'var(--line)';
+          if (day.thumb) cell.style.backgroundImage = `url(${day.thumb})`;
         }
         if (f) {
           cell.classList.add('tall', 'filled');
-          cell.innerHTML = coverHTML(f, 'cover');
+          cell.innerHTML = look === 'photo' ? `<img class="cover" src="${day.photo}" style="${dayPhotoStyle(day)}" alt="">`
+            : look === 'color' ? `<span class="cover" style="background:${day.color}"></span>`
+            : coverHTML(f, 'cover');
           if (day.items.length > 1) cell.insertAdjacentHTML('beforeend', `<span class="count">${day.items.length}</span>`);
         }
       }
@@ -125,7 +126,7 @@ $('#board').addEventListener('click', e => {
   const key = cell.dataset.key;
   if (key > todayKey()) { toast('아직 오지 않은 날이에요'); return; }
   const day = state.days.get(key);
-  if (day && key !== todayKey()) openView(key);
+  if (day) openView(key);
   else openEditor(key);
 });
 
@@ -144,7 +145,9 @@ function showSheet(html, onClose) {
   document.body.style.overflow = 'hidden';
 }
 function hideSheet() {
+  draft = null;
   $('#sheet').classList.add('hidden');
+  $('#sheet').classList.remove('tall-sheet');
   $('#overlay').classList.add('hidden');
   $('#sheet').innerHTML = '';
   onSheetClose = null;
@@ -155,6 +158,23 @@ function requestClose() {
   hideSheet();
 }
 $('#overlay').addEventListener('click', requestClose);
+
+// 앱 안에서 그리는 확인 창. 고른 버튼의 값을 돌려준다 (바깥을 누르면 null)
+function ask(message, buttons) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-wrap';
+    wrap.innerHTML = `<div class="dialog" role="alertdialog"><p>${esc(message)}</p>
+      <div class="dialog-btns">${buttons.map((b, i) => `<button class="${b.cls || ''}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
+    const done = v => { wrap.remove(); resolve(v); };
+    wrap.addEventListener('click', e => {
+      const b = e.target.closest('[data-i]');
+      if (b) done(buttons[Number(b.dataset.i)].value);
+      else if (e.target === wrap) done(null);
+    });
+    ($('.phone') || document.body).appendChild(wrap);
+  });
+}
 
 let toastTimer = null;
 function toast(msg) {
@@ -168,67 +188,96 @@ function toast(msg) {
 }
 
 // ---------- 보기 (지난 날 칸을 누르면) ----------
-function openView(key) {
+function openView(key, askDelete = false) {
   const day = state.days.get(key);
-  const color = cellColor(day);
-  const preview = day.photo
-    ? `<div class="preview has photo"><img src="${day.photo}" style="object-position:${posCSS(day)}" alt=""></div>`
-    : color ? `<div class="preview has" style="background:${color}"></div>` : '';
+  const vlook = lookOf(day);
+  const preview = vlook === 'cover' || !vlook ? ''
+    : vlook === 'photo'
+    ? `<div class="preview has photo"><img src="${day.photo}" style="${dayPhotoStyle(day)}" alt=""></div>`
+    : `<div class="preview has" style="background:${day.color}"></div>`;
   const items = day.items.length
-    ? `<div class="section-title">본 것</div><div class="items">${day.items.map(itemRowHTML).join('')}</div>`
+    ? `<div class="section-title">감상 기록</div><div class="shelf">${day.items.map(viewCardHTML).join('')}</div>`
     : '';
   showSheet(`
     <div class="sheet-head">
-      <h2>${dateLabel(key)}</h2><span class="spacer"></span>
       <button class="text-btn" data-act="close">닫기</button>
+      <span class="spacer"></span><h2>${dateLabel(key)}</h2><span class="spacer"></span>
+      <button class="text-btn quiet" data-act="ask-delete">지우기</button>
     </div>
+    ${askDelete ? `
+      <div class="confirm-bar">
+        <span>이 날 기록을 모두 지울까요?</span>
+        <button class="chip-btn small" data-act="cancel-delete">취소</button>
+        <button class="chip-btn small danger" data-act="do-delete">지우기</button>
+      </div>` : ''}
     ${preview}
-    <div class="view-text ${day.text ? '' : 'view-empty'}">${day.text ? esc(day.text) : '남긴 글이 없어요'}</div>
+    <div class="view-text ${day.text ? '' : 'view-empty'}">${day.text ? esc(day.text) : '남긴 글 없음'}</div>
     ${items}
     <button class="big-btn ghost" data-act="edit">수정</button>
   `);
-  $('#sheet').onclick = e => {
+  $('#sheet').onclick = async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'close') hideSheet();
     if (act === 'edit') openEditor(key);
+    if (act === 'ask-delete') openView(key, true);
+    if (act === 'cancel-delete') openView(key);
+    if (act === 'do-delete') {
+      await deleteDay(key);
+      state.days.delete(key);
+      hideSheet();
+      renderBoard();
+      toast('지웠어요');
+    }
   };
 }
 
-function itemRowHTML(item, i, _arr, editable = false, featuredId = null, many = false) {
+function viewCardHTML(item) {
   const k = kindOf(item.kind);
-  const stars = item.rating ? '★'.repeat(item.rating) + '☆'.repeat(5 - item.rating) : '';
-  const sub = [stars, item.memo ? esc(item.memo) : ''].filter(Boolean).join(' · ');
+  const stars = item.rating ? '★'.repeat(item.rating) : '';
   return `
-    <div class="item">
-      ${coverHTML(item, 'thumb')}
-      <div class="meta">
-        ${item.kind !== 'etc' ? `<div class="kind">${esc(k.label)}</div>` : ''}
-        <div class="title">${esc(item.title)}</div>
-        ${sub ? `<div class="sub">${sub}</div>` : ''}
-      </div>
-      ${editable && many ? `<button class="star ${item.id === featuredId ? 'on' : ''}" data-act="feature" data-id="${item.id}" aria-label="연력에 보일 표지로">★</button>` : ''}
-      ${editable ? `<button class="del" data-act="remove-item" data-id="${item.id}" aria-label="삭제">×</button>` : ''}
+    <div class="card">
+      ${coverHTML(item, 'art')}
+      <span class="t">${esc(item.title)}</span>
+      ${stars ? `<span class="s">${stars}</span>` : ''}
+      ${item.memo ? `<span class="m">${esc(item.memo)}</span>` : ''}
     </div>`;
 }
 
 // ---------- 기록하기 ----------
 let draft = null;
 let original = '';
-let pickerOpen = false;
-let form = null;
+let sub = null;   // null: 기본 화면, 'crop': 사진 위치 맞추기, 'item': 본 것 추가·수정
+let form = null;  // 본 것 입력 중인 내용
+let crop = null;  // 위치 맞추는 중인 값
+let delArmed = false;
+let moreOpen = false;
 
 function blankDay(key) {
-  return { date: key, text: '', color: null, photo: null, photoPos: null, thumb: null, items: [], featured: null, updatedAt: null };
+  return { date: key, text: '', color: null, photo: null, photoPos: null, thumb: null, items: [], featured: null, cellLook: null, updatedAt: null };
 }
 const posCSS = day => `${day.photoPos?.x ?? 50}% ${day.photoPos?.y ?? 50}%`;
+// 사진 보일 부분: 위치(object-position) + 확대(scale, 위치를 기준으로)
+const photoStyle = (pos, zoom) => {
+  const p = `${pos?.x ?? 50}% ${pos?.y ?? 50}%`;
+  return `object-position:${p};transform-origin:${p};transform:scale(${zoom || 1})`;
+};
+const dayPhotoStyle = day => photoStyle(day.photoPos, day.photoZoom);
 const isDirty = () => draft && JSON.stringify(draft) !== original;
+
+// 연력 칸에 보일 것: 'cover' | 'photo' | 'color' | null
+// 고른 것이 있으면 그것, 없으면 표지 → 사진 → 색 순서
+function lookOf(day) {
+  const f = featuredItem(day);
+  const ok = { cover: !!f, photo: !!day.photo, color: !!day.color };
+  if (day.cellLook && ok[day.cellLook]) return day.cellLook;
+  return f ? 'cover' : day.photo ? 'photo' : day.color ? 'color' : null;
+}
 
 function loadDraft(key) {
   const existing = state.days.get(key);
   draft = existing ? { ...blankDay(key), ...structuredClone(existing) } : blankDay(key);
   original = JSON.stringify(draft);
-  pickerOpen = false;
-  form = null;
+  sub = null; form = null; crop = null; delArmed = false; moreOpen = false;
 }
 
 function openEditor(key) {
@@ -236,44 +285,46 @@ function openEditor(key) {
   const existing = state.days.get(key);
   loadDraft(key);
   showSheet('', () => {
-    if (isDirty() && !confirm('저장하지 않고 닫을까요?')) return false;
+    if (sub) { sub = null; form = null; crop = null; renderEditor(); return false; }
+    if (isDirty()) {
+      ask('저장하지 않고 닫을까요?', [{ label: '취소', value: false }, { label: '닫기', value: true, cls: 'strong' }])
+        .then(ok => { if (ok) hideSheet(); });
+      return false;
+    }
   });
+  $('#sheet').classList.add('tall-sheet');
   renderEditor();
   if (!existing) setTimeout(() => $('#text')?.focus(), 250);
 }
 
 function renderEditor() {
-  const color = cellColor(draft);
+  if (sub === 'crop') return renderCrop();
+  if (sub === 'item') return renderItemForm();
   const f = featuredItem(draft);
-  let preview;
-  if (draft.photo) {
-    preview = `<div class="preview has photo" id="pv"><img id="pvImg" src="${draft.photo}" style="object-position:${posCSS(draft)}" alt="" draggable="false"></div>`;
-  } else if (color) {
-    preview = `<button class="preview has" data-act="toggle-picker" style="background:${color}"></button>`;
-  } else {
-    preview = `<button class="preview" data-act="toggle-picker"><span class="hint">눌러서 사진이나 색 고르기</span></button>`;
-  }
-  const colorNote = f && f.color && draft.items.length
-    ? '본 것이 있는 날은 표지 색이 칸 색이 돼요'
-    : draft.photo ? '끌어서 보일 부분을 옮겨요 · 누르면 사진·색 바꾸기' : '';
-
-  const picker = pickerOpen ? `
-    <div class="picker">
-      <div class="picker-row">
-        ${PALETTE.map(c => `<button class="swatch ${draft.color === c ? 'on' : ''}" style="background:${c}" data-act="color" data-color="${c}" aria-label="색 ${c}"></button>`).join('')}
-      </div>
-      <div class="actions">
-        <button class="chip-btn" data-act="photo">${draft.photo ? '사진 바꾸기' : '사진 올리기'}</button>
-        ${draft.photo || draft.color ? '<button class="chip-btn" data-act="clear-look">지우기</button>' : ''}
-      </div>
-    </div>` : '';
-
+  const look = lookOf(draft);
   const many = draft.items.length > 1;
-  const items = draft.items.length ? `
-    <div class="section-title">본 것${many ? ' · ★ 누른 표지가 연력에 보여요' : ''}</div>
-    <div class="items">${draft.items.map((it, i, a) => itemRowHTML(it, i, a, true, f?.id, many)).join('')}</div>` : '';
 
-  const textValue = draft.text;
+  const tiles = [];
+  if (f) tiles.push(`<button class="look ${look === 'cover' ? 'on' : ''}" data-act="pick-cover" aria-label="표지">
+      <span class="tile cover-tile">${coverHTML(f, 'mini')}</span><span class="cap">표지</span></button>`);
+  tiles.push(draft.photo
+    ? `<button class="look ${look === 'photo' ? 'on' : ''}" data-act="pick-photo" aria-label="사진">
+        <span class="tile ${f ? 'tall-tile' : ''}"><img src="${draft.photo}" style="${dayPhotoStyle(draft)}" alt=""></span><span class="cap">사진</span></button>`
+    : `<button class="look" data-act="photo" aria-label="사진 올리기">
+        <span class="tile empty ${f ? 'tall-tile' : ''}">＋</span><span class="cap">사진</span></button>`);
+  PALETTE.forEach(c => tiles.push(`<button class="look ${look === 'color' && draft.color === c ? 'on' : ''}" data-act="color" data-color="${c}" aria-label="색">
+      <span class="tile ${f ? 'tall-tile' : ''}" style="background:${c}"></span></button>`));
+
+  const lookNote = look === 'photo'
+    ? `<div class="look-note">한 번 더 누르면 위치 조정</div>`
+    : '';
+
+  const cards = draft.items.map(it => `
+    <button class="card" data-act="edit-item" data-id="${it.id}">
+      ${coverHTML(it, 'art')}
+      <span class="t">${esc(it.title)}</span>
+    </button>`).join('');
+
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
     <div class="sheet-head">
@@ -287,74 +338,134 @@ function renderEditor() {
       <span class="spacer"></span>
       <button class="text-btn primary" data-act="save">저장</button>
     </div>
-    ${preview}
-    ${colorNote ? `<div class="small-note">${colorNote}</div>` : ''}
-    ${picker}
-    <div class="textarea-wrap">
-      <textarea id="text" maxlength="${MAX_TEXT}" placeholder="오늘 하루는 어땠어요?">${esc(textValue)}</textarea>
-      <span class="counter" id="counter">${textValue.length}/${MAX_TEXT}</span>
+    <section class="blk">
+      <div class="blk-title">달력 칸</div>
+      <div class="looks">${tiles.join('')}</div>
+      ${lookNote}
+    </section>
+    <section class="blk seen">
+      <div class="blk-title">감상 기록</div>
+      <div class="shelf">
+        ${cards}
+        <button class="card add" data-act="open-form" aria-label="감상 기록 추가"><span class="art">＋</span><span class="t">추가</span></button>
+      </div>
+    </section>
+    <div class="write">
+      <div class="write-head">
+        <span>${draft.date === todayKey() ? '오늘 하루' : '이 날 하루'}</span>
+        <span class="counter" id="counter">${draft.text.length}/${MAX_TEXT}</span>
+      </div>
+      <textarea id="text" maxlength="${MAX_TEXT}" placeholder="${draft.date === todayKey() ? '오늘 하루는 어땠어요?' : '이 날은 어땠어요?'}">${esc(draft.text)}</textarea>
     </div>
-    ${items}
-    ${form ? formHTML() : '<button class="add-btn" data-act="open-form">+ 본 것 추가</button>'}
-    ${state.days.has(draft.date) ? '<button class="big-btn ghost" data-act="delete-day" style="color:var(--danger)">이 날 기록 지우기</button>' : ''}
   `;
   $('#text').addEventListener('input', e => {
     draft.text = e.target.value;
     $('#counter').textContent = `${draft.text.length}/${MAX_TEXT}`;
   });
-  const title = $('#itemTitle');
-  if (title) title.addEventListener('input', e => { form.title = e.target.value; });
-  const memo = $('#itemMemo');
-  if (memo) memo.addEventListener('input', e => { form.memo = e.target.value; });
   $('#datePick').addEventListener('change', e => { if (e.target.value) goToDate(e.target.value); });
+}
+
+// 사진 위치 맞추기: 연력 칸과 같은 비율의 틀에서 끌어서 맞춘다
+function renderCrop() {
+  const tall = !!featuredItem(draft);
+  $('#sheet').innerHTML = `
+    <div class="grabber"></div>
+    <div class="sheet-head">
+      <button class="text-btn" data-act="crop-cancel">취소</button>
+      <span class="spacer"></span><h2>사진 위치 맞추기</h2><span class="spacer"></span>
+      <button class="text-btn primary" data-act="crop-done">완료</button>
+    </div>
+    <div class="crop-frame ${tall ? 'tall' : ''}" id="pv"><img id="pvImg" src="${draft.photo}" style="${photoStyle(crop, crop.z)}" alt="" draggable="false"></div>
+    <div class="look-note center">끌어서 위치 · 두 손가락으로 확대</div>
+    <div class="crop-actions">
+      <button class="chip-btn" data-act="photo">다른 사진으로 바꾸기</button>
+      <button class="chip-btn" data-act="remove-photo">사진 빼기</button>
+    </div>`;
   setupPan();
 }
 
-// 사진 미리보기를 끌면 보일 부분이 움직이고, 살짝 누르면 사진·색 고르기가 열린다
 function setupPan() {
   const box = $('#pv'), img = $('#pvImg');
   if (!box || !img) return;
+  const pts = new Map();
   let start = null;
-  box.addEventListener('pointerdown', e => {
-    box.setPointerCapture(e.pointerId);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const apply = () => { img.style.cssText = photoStyle(crop, crop.z); };
+  const begin = () => {
     const r = box.getBoundingClientRect();
-    const scale = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+    const s0 = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+    const [a, b] = [...pts.values()];
     start = {
-      x: e.clientX, y: e.clientY, moved: false,
-      pos: { ...(draft.photoPos || { x: 50, y: 50 }) },
-      overX: img.naturalWidth * scale - r.width,
-      overY: img.naturalHeight * scale - r.height,
+      pos: { ...crop }, a: { ...a }, w: r.width, h: r.height, s0,
+      dist: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0,
+      mid: b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : { ...a },
     };
-  });
-  box.addEventListener('pointermove', e => {
-    if (!start) return;
-    const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    if (!start.moved && Math.hypot(dx, dy) < 6) return;
-    start.moved = true;
-    const clamp = v => Math.min(100, Math.max(0, v));
-    draft.photoPos = {
-      x: start.overX > 1 ? clamp(start.pos.x - (dx / start.overX) * 100) : 50,
-      y: start.overY > 1 ? clamp(start.pos.y - (dy / start.overY) * 100) : 50,
-    };
-    img.style.objectPosition = posCSS(draft);
-  });
-  const end = () => {
-    if (!start) return;
-    const tapped = !start.moved;
-    start = null;
-    if (tapped) { pickerOpen = !pickerOpen; renderEditor(); }
   };
+  box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); begin(); });
+  box.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [a, b] = [...pts.values()];
+    const z = b && start.dist ? clamp(start.pos.z * Math.hypot(a.x - b.x, a.y - b.y) / start.dist, 1, 3) : start.pos.z;
+    const cur = b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : a;
+    const dx = cur.x - start.mid.x, dy = cur.y - start.mid.y;
+    // 확대된 사진이 틀보다 넘치는 만큼이 움직일 수 있는 범위
+    const overX = img.naturalWidth * start.s0 * z - start.w;
+    const overY = img.naturalHeight * start.s0 * z - start.h;
+    crop = {
+      x: overX > 1 ? clamp(start.pos.x - (dx / overX) * 100, 0, 100) : 50,
+      y: overY > 1 ? clamp(start.pos.y - (dy / overY) * 100, 0, 100) : 50,
+      z,
+    };
+    apply();
+  });
+  const end = e => { pts.delete(e.pointerId); if (pts.size) begin(); else start = null; };
   box.addEventListener('pointerup', end);
-  box.addEventListener('pointercancel', () => { start = null; });
+  box.addEventListener('pointercancel', end);
+}
+
+// 본 것 추가·수정 화면
+function renderItemForm() {
+  const editing = !!form.id;
+  const many = draft.items.length > 1;
+  $('#sheet').innerHTML = `
+    <div class="grabber"></div>
+    <div class="sheet-head">
+      <button class="text-btn" data-act="close-form">취소</button>
+      <span class="spacer"></span><h2>${editing ? '감상 기록' : '감상 기록 추가'}</h2><span class="spacer"></span>
+      <button class="text-btn primary ${form.title.trim() ? '' : 'dim'}" id="itemDone" data-act="item-done">${editing ? '완료' : '추가'}</button>
+    </div>
+    <div class="item-edit">
+      <button class="cover-big" data-act="cover">${form.cover ? `<img src="${form.cover}" alt="">` : '<span>표지<br>사진</span>'}</button>
+      <div class="fields">
+        <input type="text" id="itemTitle" placeholder="제목" value="${esc(form.title)}" maxlength="80">
+        <div class="kinds">
+          ${KINDS.filter(k => k.id !== 'etc').map(k => `<button class="chip-btn small ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="row rating">
+      ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
+    </div>
+    <input type="text" id="itemMemo" class="memo" placeholder="한 줄 감상" value="${esc(form.memo)}" maxlength="60">
+    ${editing && many ? `<button class="chip-btn ${draft.featured === form.id ? 'on' : ''}" data-act="feature" style="margin-top:14px">${draft.featured === form.id ? '✓ 달력에 보이는 중' : '달력에 이 표지 보이기'}</button>` : ''}
+    ${editing ? `<button class="link-danger" data-act="remove-item">${form.delArmed ? '한 번 더 눌러서 지우기' : '지우기'}</button>` : ''}
+  `;
+  $('#itemTitle').addEventListener('input', e => {
+    form.title = e.target.value;
+    $('#itemDone').classList.toggle('dim', !form.title.trim());
+  });
+  $('#itemMemo').addEventListener('input', e => { form.memo = e.target.value; });
+  if (!editing) setTimeout(() => $('#itemTitle')?.focus(), 50);
 }
 
 async function goToDate(key) {
   if (!draft || key === draft.date) return;
   if (key > todayKey()) { toast('아직 오지 않은 날이에요'); renderEditor(); return; }
   if (isDirty()) {
-    if (confirm('바꾼 내용을 저장하고 이동할까요?\n(취소를 누르면 저장하지 않고 이동해요)')) {
-      if (!(await persist())) return;
-    }
+    const choice = await ask('바꾼 내용을 저장할까요?', [{ label: '저장 안 함', value: 'skip' }, { label: '저장', value: 'save', cls: 'strong' }]);
+    if (!choice) { renderEditor(); return; }
+    if (choice === 'save' && !(await persist())) return;
   }
   state.year = Number(key.slice(0, 4));
   renderBoard();
@@ -368,73 +479,82 @@ function shiftDate(key, delta) {
   return keyOf(t.getFullYear(), t.getMonth(), t.getDate());
 }
 
-function formHTML() {
-  return `
-    <div class="item-form">
-      <div class="row" style="flex-wrap:nowrap">
-        <button class="cover-pick" data-act="cover">${form.cover ? `<img src="${form.cover}" alt="">` : '표지<br>사진'}</button>
-        <input type="text" id="itemTitle" placeholder="제목" value="${esc(form.title)}" maxlength="80">
-      </div>
-      <div class="row">
-        ${KINDS.filter(k => k.id !== 'etc').map(k => `<button class="chip-btn ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
-        <span class="hint">종류는 안 골라도 돼요</span>
-      </div>
-      <div class="row rating">
-        ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
-        <span class="small-note" style="margin:0 0 0 6px">별점·감상은 안 써도 돼요</span>
-      </div>
-      <input type="text" id="itemMemo" placeholder="한 줄 감상 (선택)" value="${esc(form.memo)}" maxlength="60">
-      <div class="row">
-        <button class="chip-btn on" data-act="add-item">추가</button>
-        <button class="chip-btn" data-act="close-form">취소</button>
-      </div>
-    </div>`;
+function openCrop() {
+  crop = { x: 50, y: 50, ...(draft.photoPos || {}), z: draft.photoZoom || 1 };
+  sub = 'crop';
+  renderEditor();
 }
 
 $('#sheet').addEventListener('click', async e => {
-  if (!draft || !$('#text')) return; // 기록하기 시트가 아닐 때
+  if (!draft) return; // 기록하기 시트가 아닐 때
   const btn = e.target.closest('[data-act]');
   if (!btn) return;
   const act = btn.dataset.act;
+  if (act !== 'delete-day') delArmed = false;
+  if (act !== 'delete-day' && act !== 'more') moreOpen = false;
   switch (act) {
     case 'cancel': requestClose(); break;
     case 'prev-day': goToDate(shiftDate(draft.date, -1)); break;
     case 'next-day': goToDate(shiftDate(draft.date, 1)); break;
     case 'save': await saveDraft(); break;
-    case 'toggle-picker': pickerOpen = !pickerOpen; renderEditor(); break;
-    case 'color': draft.color = btn.dataset.color; renderEditor(); break;
+
+    // 연력 칸
+    case 'pick-cover': draft.cellLook = 'cover'; renderEditor(); break;
+    case 'pick-photo':
+      if (lookOf(draft) === 'photo') openCrop();
+      else { draft.cellLook = 'photo'; renderEditor(); }
+      break;
+    case 'color':
+      if (lookOf(draft) === 'color' && draft.color === btn.dataset.color) { draft.color = null; draft.cellLook = null; }
+      else { draft.color = btn.dataset.color; draft.cellLook = 'color'; }
+      renderEditor(); break;
     case 'photo': $('#photoInput').click(); break;
-    case 'clear-look': draft.photo = null; draft.photoPos = null; draft.thumb = null; draft.color = null; renderEditor(); break;
-    case 'open-form': form = { kind: null, title: '', cover: null, color: null, rating: 0, memo: '' }; renderEditor(); setTimeout(() => $('#itemTitle')?.focus(), 50); break;
-    case 'close-form': form = null; renderEditor(); break;
+    case 'crop-cancel': sub = null; crop = null; renderEditor(); break;
+    case 'crop-done': draft.photoPos = { x: crop.x, y: crop.y }; draft.photoZoom = crop.z > 1.01 ? crop.z : null; sub = null; crop = null; renderEditor(); break;
+    case 'remove-photo':
+      draft.photo = null; draft.photoPos = null; draft.photoZoom = null; draft.thumb = null;
+      if (draft.cellLook === 'photo') draft.cellLook = null;
+      sub = null; crop = null; renderEditor(); break;
+
+    // 본 것
+    case 'open-form': form = { id: null, kind: null, title: '', cover: null, color: null, rating: 0, memo: '' }; sub = 'item'; renderEditor(); break;
+    case 'edit-item': {
+      const it = draft.items.find(i => i.id === btn.dataset.id);
+      if (!it) return;
+      form = { ...it, kind: it.kind === 'etc' ? null : it.kind };
+      sub = 'item'; renderEditor(); break;
+    }
+    case 'close-form': form = null; sub = null; renderEditor(); break;
     case 'kind': form.kind = form.kind === btn.dataset.kind ? null : btn.dataset.kind; renderEditor(); break;
     case 'rate': { const n = Number(btn.dataset.n); form.rating = form.rating === n ? 0 : n; renderEditor(); break; }
     case 'cover': $('#coverInput').click(); break;
-    case 'add-item': {
+    case 'feature': draft.featured = form.id; renderEditor(); break;
+    case 'item-done': {
       if (!form.title.trim()) { toast('제목을 적어 주세요'); $('#itemTitle')?.focus(); return; }
-      const item = { id: uid(), kind: form.kind || 'etc', title: form.title.trim(), cover: form.cover, color: form.color || kindOf(form.kind || 'etc').color, rating: form.rating, memo: form.memo.trim() };
-      draft.items.push(item);
-      draft.featured = item.id; // 마지막에 추가한 것이 위에 보인다
-      form = null;
-      renderEditor();
-      break;
-    }
-    case 'feature': draft.featured = btn.dataset.id; renderEditor(); break;
-    case 'remove-item': {
-      draft.items = draft.items.filter(i => i.id !== btn.dataset.id);
-      if (draft.featured === btn.dataset.id) draft.featured = draft.items.at(-1)?.id || null;
-      renderEditor();
-      break;
-    }
-    case 'delete-day':
-      if (confirm('이 날 기록을 지울까요?')) {
-        await deleteDay(draft.date);
-        state.days.delete(draft.date);
-        draft = null;
-        hideSheet();
-        renderBoard();
-        toast('지웠어요');
+      const kind = form.kind || 'etc';
+      const item = { id: form.id || uid(), kind, title: form.title.trim(), cover: form.cover, color: form.color || kindOf(kind).color, rating: form.rating, memo: (form.memo || '').trim() };
+      const i = draft.items.findIndex(x => x.id === item.id);
+      if (i >= 0) draft.items[i] = item;
+      else {
+        if (!draft.items.length) draft.cellLook = 'cover'; // 처음 본 것을 추가하면 칸은 표지로
+        draft.items.push(item); draft.featured = item.id; // 새로 추가한 것이 칸에 보인다
       }
+      form = null; sub = null; renderEditor(); break;
+    }
+    case 'remove-item':
+      if (!form.delArmed) { form.delArmed = true; renderEditor(); return; }
+      draft.items = draft.items.filter(i => i.id !== form.id);
+      if (draft.featured === form.id) draft.featured = draft.items.at(-1)?.id || null;
+      form = null; sub = null; renderEditor(); break;
+
+    case 'delete-day':
+      if (!delArmed) { delArmed = true; renderEditor(); return; }
+      await deleteDay(draft.date);
+      state.days.delete(draft.date);
+      draft = null;
+      hideSheet();
+      renderBoard();
+      toast('지웠어요');
       break;
   }
 });
@@ -447,9 +567,10 @@ $('#photoInput').addEventListener('change', async e => {
     const img = await loadImage(file);
     draft.photo = resize(img, 900, 0.8);
     draft.photoPos = { x: 50, y: 50 };
-    draft.color = extractColor(img);
-    pickerOpen = false;
-    renderEditor();
+    draft.photoZoom = null;
+    draft.cellLook = 'photo';
+    if (!draft.color) draft.color = extractColor(img);
+    openCrop(); // 올리자마자 보일 부분을 맞춘다
   } catch (err) { toast(err.message); }
 });
 
@@ -467,14 +588,11 @@ $('#coverInput').addEventListener('change', async e => {
 
 async function persist() {
   draft.text = draft.text.slice(0, MAX_TEXT);
-  if (form && form.title.trim()) {
-    toast('본 것 추가를 먼저 눌러 주세요');
-    return false;
-  }
+  if (sub) { toast('사진이나 감상 기록 입력을 먼저 마쳐 주세요'); return false; }
   if (isEmpty(draft)) {
     if (state.days.has(draft.date)) { await deleteDay(draft.date); state.days.delete(draft.date); }
   } else {
-    draft.thumb = draft.photo ? cropThumb(await loadSrc(draft.photo), draft.photoPos || undefined) : null;
+    draft.thumb = draft.photo ? cropThumb(await loadSrc(draft.photo), draft.photoPos || undefined, draft.photoZoom || 1) : null;
     draft.updatedAt = new Date().toISOString();
     await putDay(draft);
     state.days.set(draft.date, structuredClone(draft));
@@ -485,9 +603,15 @@ async function persist() {
 
 async function saveDraft() {
   if (!(await persist())) return;
+  const key = draft.date;
   draft = null;
   hideSheet();
   renderBoard();
+  const cell = document.querySelector(`.cell[data-key="${key}"]`);
+  if (cell && state.days.has(key)) {
+    cell.scrollIntoView({ block: 'nearest' });
+    cell.classList.add('just-saved');
+  }
   toast('저장했어요');
 }
 
@@ -496,9 +620,9 @@ const LAST_BACKUP = 'daybo.lastBackup';
 
 function lastBackupText() {
   const v = localStorage.getItem(LAST_BACKUP);
-  if (!v) return '아직 백업한 적이 없어요';
+  if (!v) return '아직 백업 안 함';
   const d = new Date(v);
-  return `마지막 백업: ${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return `마지막 백업 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 }
 
 function renderBackupNotice() {
@@ -506,7 +630,7 @@ function renderBackupNotice() {
   const v = localStorage.getItem(LAST_BACKUP);
   const stale = !v || Date.now() - new Date(v).getTime() > 7 * 24 * 3600 * 1000;
   if (state.days.size >= 3 && stale) {
-    el.innerHTML = `<span>${v ? '백업한 지 일주일이 지났어요' : '기록을 잃지 않게 백업해 두세요'}</span><button id="noticeBackup">백업</button>`;
+    el.innerHTML = `<span>${v ? '백업한 지 일주일 지남' : '기록을 잃지 않게 백업해 두기'}</span><button id="noticeBackup">백업</button>`;
     el.classList.remove('hidden');
     $('#noticeBackup').onclick = exportBackup;
   } else {
@@ -547,7 +671,8 @@ $('#importInput').addEventListener('change', async e => {
     const data = JSON.parse(await file.text());
     if (data.app !== 'daybo' || !Array.isArray(data.days)) throw new Error();
     const days = data.days.filter(d => d && typeof d.date === 'string').map(d => ({ ...blankDay(d.date), ...d }));
-    if (!confirm(`${days.length}일치 기록을 불러올까요? 같은 날짜는 백업 내용으로 바뀌어요.`)) return;
+    const ok = await ask(`${days.length}일치 기록을 불러올까요? 같은 날짜는 백업 내용으로 바뀌어요.`, [{ label: '취소', value: false }, { label: '불러오기', value: true, cls: 'strong' }]);
+    if (!ok) return;
     await putDays(days);
     days.forEach(d => state.days.set(d.date, d));
     hideSheet();
@@ -564,8 +689,8 @@ function openMenu() {
   showSheet(`
     <div class="sheet-head"><h2>메뉴</h2><span class="spacer"></span><button class="text-btn" data-act="close">닫기</button></div>
     <div class="menu-list">
-      <button data-act="export">백업 내보내기<span class="desc">${lastBackupText()}</span></button>
-      <button data-act="import">백업 불러오기<span class="desc">다른 폰으로 옮기거나 되살릴 때</span></button>
+      <button data-act="export">백업 파일 만들기<span class="desc">${lastBackupText()}</span></button>
+      <button data-act="import">백업 파일 불러오기<span class="desc">다른 폰으로 옮기거나 되살릴 때</span></button>
       <button data-act="howto">홈 화면에 추가하는 법</button>
     </div>
     <div id="howto" class="small-note hidden" style="line-height:1.7;margin-top:12px">
@@ -589,17 +714,17 @@ async function start() {
     const all = await getAllDays();
     all.forEach(d => state.days.set(d.date, d));
     for (const d of all.filter(d => d.photo && !d.thumb)) {
-      d.thumb = cropThumb(await loadSrc(d.photo), d.photoPos || undefined);
+      d.thumb = cropThumb(await loadSrc(d.photo), d.photoPos || undefined, d.photoZoom || 1);
       await putDay(d);
     }
   } catch {
-    toast('저장소를 열지 못했어요');
+    toast('기록을 불러오지 못했어요');
   }
   renderBoard();
   const todayCell = document.querySelector('.cell.today');
   if (todayCell) {
     const r = todayCell.getBoundingClientRect();
-    if (r.bottom > innerHeight - 40) window.scrollTo({ top: scrollY + r.top - innerHeight / 2 });
+    if (r.bottom > innerHeight - 40) todayCell.scrollIntoView({ block: 'center' });
   }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

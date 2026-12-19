@@ -13,12 +13,14 @@ export function loadSrc(src) {
 }
 
 // 연력 칸 모양(3:2)으로, 사용자가 고른 위치(pos: 0~100%)를 기준으로 잘라 작은 썸네일을 만든다
-export function cropThumb(img, pos = { x: 50, y: 50 }, w = 96, h = 64) {
+export function cropThumb(img, pos = { x: 50, y: 50 }, zoom = 1, w = 96, h = 64) {
   const iw = img.naturalWidth, ih = img.naturalHeight;
   const scale = Math.max(w / iw, h / ih);
-  const sw = w / scale, sh = h / scale;
-  const sx = (iw - sw) * (pos.x / 100);
-  const sy = (ih - sh) * (pos.y / 100);
+  const sw0 = w / scale, sh0 = h / scale;          // 확대 전 보이는 범위
+  const px = pos.x / 100, py = pos.y / 100;
+  const sw = sw0 / zoom, sh = sh0 / zoom;          // 위치를 기준으로 확대
+  const sx = (iw - sw0) * px + px * (sw0 - sw);
+  const sy = (ih - sh0) * py + py * (sh0 - sh);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
