@@ -59,8 +59,24 @@ function cellColor(day) {
   return (f && f.color) || day.color || null;
 }
 function isEmpty(day) {
-  return !day.text.trim() && !day.color && !day.photo && day.items.length === 0;
+  return !day.text.trim() && !day.color && !day.photo && day.items.length === 0 && !day.link && !day.tripName;
 }
+
+// ---------- 기간(여행): 하루마다 '전날과 이어짐'(link) 표시, 이름은 첫날에 ----------
+const dayAt = k => (draft && k === draft.date) ? draft : state.days.get(k);
+function tripInfo(key) {
+  let start = key, n = 0;
+  while (dayAt(start)?.link && n++ < 400) start = shiftDate(start, -1);
+  let end = key; n = 0;
+  while (dayAt(shiftDate(end, 1))?.link && n++ < 400) end = shiftDate(end, 1);
+  if (start === end) return null;
+  let index = 1, k = start;
+  while (k !== key) { k = shiftDate(k, 1); index++; }
+  let len = index; k = key;
+  while (k !== end) { k = shiftDate(k, 1); len++; }
+  return { start, end, index, len, name: dayAt(start)?.tripName || '' };
+}
+const inTrip = key => !!(dayAt(key)?.link || dayAt(shiftDate(key, 1))?.link);
 
 // ---------- 연력 그리기 ----------
 function renderBoard() {
@@ -79,7 +95,7 @@ function renderBoard() {
     label.textContent = m + 1;
     col.appendChild(label);
 
-    let filledCount = 0;
+    let filledCount = 0, tripBox = null;
     const total = daysIn(state.year, m);
     for (let d = 1; d <= total; d++) {
       const key = keyOf(state.year, m, d);
@@ -93,11 +109,11 @@ function renderBoard() {
       else cell.classList.add('today');
 
       if (day) {
-        filledCount++;
         const look = lookOf(day);
+        if (look || day.text.trim()) filledCount++;
         // 표지를 고른 날만 칸이 길어지고, 사진·색을 고르면 보통 칸
         const f = look === 'cover' ? featuredItem(day) : null;
-        if (!look) cell.classList.add('written-only');
+        if (!look && day.text.trim()) cell.classList.add('written-only');
         else if (!f && look === 'color') {
           cell.classList.add('filled');
           cell.style.backgroundColor = day.color;
@@ -112,7 +128,10 @@ function renderBoard() {
           if (day.items.length > 1) cell.insertAdjacentHTML('beforeend', `<span class="count">${day.items.length}</span>`);
         }
       }
-      col.appendChild(cell);
+      if (inTrip(key)) {
+        if (!tripBox || !day?.link) { tripBox = document.createElement('div'); tripBox.className = 'trip'; col.appendChild(tripBox); }
+        tripBox.appendChild(cell);
+      } else { tripBox = null; col.appendChild(cell); }
     }
     if (filledCount === total) {
       const done = document.createElement('div');
@@ -214,7 +233,9 @@ function openView(key, askDelete = false) {
       : day.color && !day.items.length ? `<div class="m-hero color" style="background:${day.color}"></div>` : '';
     const text = day.text ? `<div class="m-card m-text">${esc(day.text)}</div>` : '';
     const items = day.items.length ? `<div class="m-label">감상</div><div class="m-list">${day.items.map(viewRowHTML).join('')}</div>` : '';
-    body = hero + text + items;
+    const t = tripInfo(key);
+    const tag = t ? `<div class="m-ttag"><i></i>${esc(t.name || '기간')} · ${t.index}일째</div>` : '';
+    body = tag + hero + text + items;
   }
   showSheet(`
     <div class="m-top">
@@ -279,7 +300,7 @@ let delArmed = false;
 let moreOpen = false;
 
 function blankDay(key) {
-  return { date: key, text: '', color: null, photo: null, photoPos: null, thumb: null, items: [], featured: null, cellLook: null, updatedAt: null };
+  return { date: key, text: '', color: null, photo: null, photoPos: null, thumb: null, items: [], featured: null, cellLook: null, link: false, tripName: null, updatedAt: null };
 }
 const posCSS = day => `${day.photoPos?.x ?? 50}% ${day.photoPos?.y ?? 50}%`;
 // 사진 보일 부분: 위치(object-position) + 확대(scale, 위치를 기준으로)
@@ -288,7 +309,8 @@ const photoStyle = (pos, zoom) => {
   return `object-position:${p};transform-origin:${p};transform:scale(${zoom || 1})`;
 };
 const dayPhotoStyle = day => photoStyle(day.photoPos, day.photoZoom);
-const isDirty = () => draft && JSON.stringify(draft) !== original;
+let tripNameEdit = null;  // 기간 이름을 고치는 중이면 그 값
+const isDirty = () => draft && (JSON.stringify(draft) !== original || tripNameEdit !== null);
 
 // 연력 칸에 보일 것: 'cover' | 'photo' | 'color' | null
 // 고른 것이 있으면 그것, 없으면 표지 → 사진 → 색 순서
@@ -303,7 +325,7 @@ function loadDraft(key) {
   const existing = state.days.get(key);
   draft = existing ? { ...blankDay(key), ...structuredClone(existing) } : blankDay(key);
   original = JSON.stringify(draft);
-  sub = null; form = null; crop = null; delArmed = false; moreOpen = false;
+  sub = null; form = null; crop = null; delArmed = false; moreOpen = false; tripNameEdit = null;
 }
 
 function openEditor(key) {
@@ -345,6 +367,7 @@ function renderEditor() {
       <span>${esc(it.title)}</span>
     </button>`).join('');
   const isToday = draft.date === todayKey();
+  const trip = tripInfo(draft.date);
 
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
@@ -355,6 +378,11 @@ function renderEditor() {
     </div>
     <div class="m-label">달력 칸</div>
     <div class="m-card m-looks"><div class="swatches" style="--n:${tiles.length}">${tiles.join('')}</div>${lookHint}</div>
+    <div class="m-label">기간</div>
+    <div class="m-card m-trip">
+      <button class="m-switchrow" data-act="link" role="switch" aria-checked="${!!draft.link}"><span>전날과 이어짐</span><i class="m-switch ${draft.link ? 'on' : ''}"></i></button>
+      ${trip ? `<div class="m-tripname"><input id="tripName" maxlength="20" placeholder="이름 (예: 시드니 여행)" value="${esc(tripNameEdit ?? trip.name)}"><span>${trip.index}일째</span></div>` : ''}
+    </div>
     <div class="m-label">감상</div>
     <div class="m-card m-shelf">
       ${cards}
@@ -363,6 +391,7 @@ function renderEditor() {
     <div class="m-label m-label-row"><span>${isToday ? '오늘 하루' : '하루'}</span><span id="counter">${draft.text.length}/${MAX_TEXT}</span></div>
     <textarea id="text" class="m-card m-write" maxlength="${MAX_TEXT}" placeholder="${isToday ? '오늘 하루는 어땠어요?' : '이 날은 어땠어요?'}">${esc(draft.text)}</textarea>
   `;
+  $('#tripName')?.addEventListener('input', e => { tripNameEdit = e.target.value; });
   $('#text').addEventListener('input', e => {
     draft.text = e.target.value;
     $('#counter').textContent = `${draft.text.length}/${MAX_TEXT}`;
@@ -499,6 +528,7 @@ $('#sheet').addEventListener('click', async e => {
     case 'save': await saveDraft(); break;
 
     // 연력 칸
+    case 'link': draft.link = !draft.link; renderEditor(); break;
     case 'pick-cover': draft.featured = btn.dataset.id || draft.featured; draft.cellLook = 'cover'; renderEditor(); break;
     case 'pick-photo':
       if (lookOf(draft) === 'photo') openCrop();
@@ -589,6 +619,20 @@ $('#coverInput').addEventListener('change', async e => {
 async function persist() {
   draft.text = draft.text.slice(0, MAX_TEXT);
   if (sub) { toast('사진이나 감상 기록 입력을 먼저 마쳐 주세요'); return false; }
+  // 기간 이름은 기간 첫날에 저장
+  const trip = tripInfo(draft.date);
+  const name = (tripNameEdit ?? trip?.name ?? '').trim() || null;
+  let startRec = null;
+  if (!trip) draft.tripName = null;
+  else if (trip.start === draft.date) draft.tripName = name;
+  else {
+    draft.tripName = null;
+    const old = state.days.get(trip.start);
+    if ((old?.tripName || null) !== name) startRec = { ...blankDay(trip.start), ...(old ? structuredClone(old) : {}), tripName: name, updatedAt: new Date().toISOString() };
+  }
+  if (startRec && isEmpty(startRec)) { await deleteDay(startRec.date); state.days.delete(startRec.date); }
+  else if (startRec) { await putDay(startRec); state.days.set(startRec.date, startRec); }
+  tripNameEdit = null;
   if (isEmpty(draft)) {
     if (state.days.has(draft.date)) { await deleteDay(draft.date); state.days.delete(draft.date); }
   } else {

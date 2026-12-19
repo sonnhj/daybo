@@ -734,3 +734,19 @@ textarea:focus, input[type="text"]:focus { border-color: var(--accent); }
 .sheet.m textarea.m-write { padding: 16px; height: auto; min-height: 132px; }
 .sheet.m textarea.m-memo { padding: 14px 16px; min-height: 96px; }
 .m-text, .m-write, .m-memo, .m-row-t { word-break: keep-all; overflow-wrap: anywhere; }
+html, body, button, a, .cell { touch-action: manipulation; }
+
+/* 기간(여행): 이어진 날들 뒤에 옅은 회색 판 */
+.trip { display: flex; flex-direction: column; gap: 2px; padding: 2px; margin: 0 -2px; border-radius: 6px; background: #dcdce1; }
+.trip .cell { border-radius: 3px; }
+.m-trip { padding: 0; }
+.m-switchrow { display: flex; width: 100%; align-items: center; justify-content: space-between; height: 50px; padding: 0 14px; border: 0; background: none; font: 16px var(--font-ui); color: var(--m-ink); cursor: pointer; }
+.m-switch { width: 44px; height: 26px; border-radius: 13px; background: #dcdce1; position: relative; transition: background .2s; flex: none; }
+.m-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18); transition: transform .2s; }
+.m-switch.on { background: var(--m-ink); }
+.m-switch.on::after { transform: translateX(18px); }
+.m-tripname { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 14px; border-top: 1px solid var(--m-sep); }
+.sheet.m .m-tripname input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: 600 16px var(--font-ui); color: var(--m-ink); outline: none; box-shadow: none; height: auto; }
+.m-tripname span { font-size: 13px; color: var(--m-l2); flex: none; }
+.m-ttag { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-l2); margin: 0 4px 10px; }
+.m-ttag i { width: 8px; height: 8px; border-radius: 2px; background: #dcdce1; box-shadow: 0 0 0 1px #c9c9cf; }
