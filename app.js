@@ -78,10 +78,26 @@ function tripInfo(key) {
 }
 const inTrip = key => !!(dayAt(key)?.link || dayAt(shiftDate(key, 1))?.link);
 
+// 오늘 기록이 있으면 '이어 쓰기' + 오늘 칸 모습(사진·색·표지)을 작게
+let penIcon = null;
+function renderTodayBtn() {
+  const icon = $('#todayIcon');
+  if (penIcon === null) penIcon = icon.innerHTML;
+  const day = state.days.get(todayKey());
+  const done = !!day && !isEmpty(day);
+  $('#todayLabel').textContent = done ? '이어 쓰기' : '오늘 기록하기';
+  const cover = day?.items?.find(i => i.id === day.featured)?.cover || day?.items?.find(i => i.cover)?.cover;
+  const img = done && (day.thumb || day.photo || (!day.color && cover));
+  icon.className = done && (img || day.color) ? 'is-day' : '';
+  icon.style.background = done && !img && day.color ? day.color : '';
+  icon.innerHTML = img ? `<img src="${img}" alt="">` : done && day.color ? '' : penIcon;
+}
+
 // ---------- 연력 그리기 ----------
 function renderBoard() {
   $('#yearTitle').textContent = state.year;
   $('#todayDate').textContent = dateLabel(todayKey());
+  renderTodayBtn();
   const today = todayKey();
   const [ty, tm] = today.split('-').map(Number);
   const board = $('#board');

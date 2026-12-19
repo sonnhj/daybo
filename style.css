@@ -796,8 +796,14 @@ html, body { overflow-x: hidden; overscroll-behavior-x: none; }
 
 /* 감상·기간 페이지: 내용이 적어도 화면 전체가 세로로만 움직이게 */
 html { overflow-x: clip; }
-.paper { min-height: 100vh; min-height: 100dvh; }
+/* 화면 높이만큼만 채움: 헤더 + 본문이 딱 화면 높이 → 내용이 적으면 세로 스크롤 없음 */
+body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body > .paper { flex: 1 0 auto; }
 .pg { max-width: 100%; overflow-x: clip; touch-action: pan-y; }
 .pg-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pg-cv, .pg-trip { min-width: 0; }
 .pg-trip b, .pg-trip small { overflow-wrap: anywhere; }
+
+/* 이어 쓰기: 오른쪽 동그라미에 오늘 칸 모습 */
+.today-pill i.is-day { overflow: hidden; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5); }
+.today-pill i.is-day img { width: 100%; height: 100%; object-fit: cover; display: block; }
