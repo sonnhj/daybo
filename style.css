@@ -750,3 +750,34 @@ html, body, button, a, .cell { touch-action: manipulation; }
 .m-tripname span { font-size: 13px; color: var(--m-l2); flex: none; }
 .m-ttag { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--m-l2); margin: 0 4px 10px; }
 .m-ttag i { width: 8px; height: 8px; border-radius: 2px; background: #dcdce1; box-shadow: 0 0 0 1px #c9c9cf; }
+/* 보기: 날짜 넘길 때 옆에서 들어오기 */
+@keyframes from-r { from { transform: translateX(28px); opacity: 0; } }
+@keyframes from-l { from { transform: translateX(-28px); opacity: 0; } }
+.m-body.from-r { animation: from-r .22s ease-out; }
+.m-body.from-l { animation: from-l .22s ease-out; }
+.sheet.m-view { touch-action: pan-y; }
+
+/* 메인 3쪽: 감상 · 기간 모아 보기 */
+.pg { padding: 4px 0 0; }
+.pg-h { display: flex; justify-content: space-between; font-size: 13px; color: var(--m-l2); margin: 18px 4px 8px; }
+.pg-h:first-child { margin-top: 6px; }
+.pg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pg-cv { border: 0; padding: 0; background: none; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; cursor: pointer; }
+.pg-cv .pg-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pg-trip { display: block; width: 100%; text-align: left; border: 0; background: var(--m-card); border-radius: 16px; padding: 14px; margin-bottom: 10px; color: var(--m-ink); font-family: var(--font-ui); cursor: pointer; }
+.pg-trip b { display: block; font-size: 16px; font-weight: 600; }
+.pg-trip small { font-size: 13px; color: var(--m-l2); }
+.pg-strip { display: flex; gap: 4px; margin-top: 12px; }
+.pg-strip i { flex: 1; min-width: 0; height: 44px; border-radius: 5px; overflow: hidden; background-size: cover; background-position: center; }
+.pg-strip i.t-empty { background: #e6e6ea; }
+.pg-strip .t-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pg-empty { margin-top: 8px; padding: 40px 20px; border-radius: 16px; background: var(--m-card); text-align: center; font-size: 15px; color: var(--m-ink); }
+.pg-empty small { display: block; margin-top: 6px; font-size: 13px; color: var(--m-l2); }
+.pg.from-r, .board.from-r { animation: from-r .22s ease-out; }
+.pg.from-l, .board.from-l { animation: from-l .22s ease-out; }
+.paper { touch-action: pan-y; }
+.pager { position: fixed; z-index: 15; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 80px); display: flex; gap: 2px; padding: 4px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.92); }
+.pager button { width: 18px; height: 18px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.pager button::after { content: ""; width: 6px; height: 6px; border-radius: 3px; background: #d1d1d6; transition: width .2s; }
+.pager button.on { width: 26px; }
+.pager button.on::after { width: 16px; background: var(--m-ink); }

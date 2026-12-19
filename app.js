@@ -143,6 +143,7 @@ function renderBoard() {
   }
   board.replaceChildren(frag);
   renderBackupNotice();
+  renderPage();
 }
 
 function coverHTML(item, cls) {
@@ -160,6 +161,92 @@ $('#board').addEventListener('click', e => {
   openView(key);
 });
 $('#todayBtn').addEventListener('click', () => openEditor(todayKey()));
+
+// ---------- 메인 3쪽: 달력 · 감상 · 기간 (옆으로 밀거나 점을 눌러 이동) ----------
+state.page = 0;
+const PAGE_NAMES = ['달력', '감상', '기간'];
+function yearKeys() {
+  const out = [];
+  for (let m = 0; m < 12; m++) for (let d = 1; d <= daysIn(state.year, m); d++) out.push(keyOf(state.year, m, d));
+  return out;
+}
+function tileHTML(day) {
+  if (!day) return '<i class="t-empty"></i>';
+  const look = lookOf(day);
+  if (look === 'cover') return `<i>${coverHTML(featuredItem(day), 't-img')}</i>`;
+  if (look === 'photo') return `<i style="background:${day.color || '#e6e6ea'}${day.thumb ? `;background-image:url(${day.thumb})` : ''}" class="t-photo"></i>`;
+  if (look === 'color') return `<i style="background:${day.color}"></i>`;
+  return '<i class="t-empty"></i>';
+}
+function renderCovers() {
+  const byMonth = Array.from({ length: 12 }, () => []);
+  for (const k of yearKeys()) {
+    const day = state.days.get(k);
+    if (day?.items?.length) day.items.forEach(it => byMonth[Number(k.slice(5, 7)) - 1].push([k, it]));
+  }
+  let html = '';
+  for (let m = 11; m >= 0; m--) {
+    if (!byMonth[m].length) continue;
+    html += `<div class="pg-h"><span>${m + 1}월</span><span>${byMonth[m].length}</span></div>
+      <div class="pg-grid">${byMonth[m].map(([k, it]) => `<button class="pg-cv" data-key="${k}" aria-label="${esc(it.title)}">${coverHTML(it, 'pg-img')}</button>`).join('')}</div>`;
+  }
+  $('#pageCovers').innerHTML = html || `<div class="pg-empty">${state.year}년 감상이 아직 없어요</div>`;
+}
+function renderTrips() {
+  const trips = [];
+  for (const k of yearKeys()) {
+    if (!inTrip(k) || dayAt(k)?.link) continue;   // 기간 첫날만
+    const t = tripInfo(k);
+    if (t) trips.push(t);
+  }
+  trips.reverse();
+  const md = k => `${Number(k.slice(5, 7))}월 ${Number(k.slice(8))}일`;
+  const range = t => t.start.slice(0, 7) === t.end.slice(0, 7) ? `${md(t.start)} – ${Number(t.end.slice(8))}일` : `${md(t.start)} – ${md(t.end)}`;
+  $('#pageTrips').innerHTML = trips.map(t => {
+    const keys = []; let k = t.start;
+    for (let i = 0; i < t.len; i++) { keys.push(k); k = shiftDate(k, 1); }
+    return `<button class="pg-trip" data-key="${t.start}">
+      <b>${esc(t.name || '이름 없는 기간')}</b><small>${range(t)} · ${t.len}일</small>
+      <span class="pg-strip">${keys.map(x => tileHTML(state.days.get(x))).join('')}</span>
+    </button>`;
+  }).join('') || `<div class="pg-empty">${state.year}년 기간이 아직 없어요<small>여행 둘째 날부터 하루 기록에서 '전날과 이어짐'을 켜 보세요</small></div>`;
+}
+function renderPage(dir = 0) {
+  const p = state.page;
+  $('#board').classList.toggle('hidden', p !== 0);
+  $('#pageCovers').classList.toggle('hidden', p !== 1);
+  $('#pageTrips').classList.toggle('hidden', p !== 2);
+  if (p === 1) renderCovers();
+  if (p === 2) renderTrips();
+  document.querySelectorAll('#pager button').forEach(b => b.classList.toggle('on', Number(b.dataset.p) === p));
+  if (dir) {
+    const el = [$('#board'), $('#pageCovers'), $('#pageTrips')][p];
+    el.classList.remove('from-r', 'from-l'); void el.offsetWidth;
+    el.classList.add(dir > 0 ? 'from-r' : 'from-l');
+  }
+}
+function goPage(p) {
+  if (p < 0 || p > 2 || p === state.page) return;
+  const dir = p > state.page ? 1 : -1;
+  state.page = p;
+  window.scrollTo(0, 0);
+  renderPage(dir);
+}
+$('#pager').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) goPage(Number(b.dataset.p)); });
+$('#pageCovers').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) openView(b.dataset.key); });
+$('#pageTrips').addEventListener('click', e => { const b = e.target.closest('[data-key]'); if (b) openView(b.dataset.key); });
+{
+  let sx = null, sy = null;
+  const paper = document.querySelector('.paper');
+  paper.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
+  paper.addEventListener('touchend', e => {
+    if (sx === null) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    sx = null;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    goPage(state.page + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+}
 
 $('#prevYear').addEventListener('click', () => { state.year--; renderBoard(); });
 $('#nextYear').addEventListener('click', () => { state.year++; renderBoard(); });
@@ -180,6 +267,7 @@ function hideSheet() {
   draft = null;
   $('#sheet').classList.add('hidden');
   $('#sheet').classList.remove('tall-sheet', 'm', 'm-view');
+  $('#sheet').ontouchstart = $('#sheet').ontouchend = null;
   $('#overlay').classList.add('hidden');
   $('#sheet').innerHTML = '';
   onSheetClose = null;
@@ -220,7 +308,7 @@ function toast(msg) {
 }
 
 // ---------- 보기 (칸을 누르면 항상 이 화면부터) ----------
-function openView(key, askDelete = false) {
+function openView(key, askDelete = false, dir = 0) {
   draft = null;
   const day = state.days.get(key);
   const isToday = key === todayKey();
@@ -256,18 +344,24 @@ function openView(key, askDelete = false) {
     </div>
   `);
   $('#sheet').classList.add('m', 'm-view');
+  if (dir) $('#sheet .m-body').classList.add(dir > 0 ? 'from-r' : 'from-l');
+  // 옆으로 밀어서 전날·다음 날
+  let sx = null, sy = null;
+  $('#sheet').ontouchstart = e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; };
+  $('#sheet').ontouchend = e => {
+    if (sx === null) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    sx = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    moveView(key, dx < 0 ? 1 : -1);
+  };
   $('#sheet').onclick = async e => {
     const btn = e.target.closest('[data-act]');
     if (!btn || btn.disabled) return;
     const act = btn.dataset.act;
     if (act === 'close') hideSheet();
     if (act === 'edit') openEditor(key);
-    if (act === 'vprev' || act === 'vnext') {
-      const k = shiftDate(key, act === 'vprev' ? -1 : 1);
-      if (k > todayKey()) return;
-      if (Number(k.slice(0, 4)) !== state.year) { state.year = Number(k.slice(0, 4)); renderBoard(); }
-      openView(k);
-    }
+    if (act === 'vprev' || act === 'vnext') moveView(key, act === 'vprev' ? -1 : 1);
     if (act === 'ask-delete') openView(key, true);
     if (act === 'cancel-delete') openView(key);
     if (act === 'do-delete') {
@@ -278,6 +372,13 @@ function openView(key, askDelete = false) {
       toast('지웠어요');
     }
   };
+}
+
+function moveView(key, delta) {
+  const k = shiftDate(key, delta);
+  if (k > todayKey()) return;
+  if (Number(k.slice(0, 4)) !== state.year) { state.year = Number(k.slice(0, 4)); renderBoard(); }
+  openView(k, false, delta);
 }
 
 function viewRowHTML(item) {
@@ -295,6 +396,15 @@ let draft = null;
 let original = '';
 let sub = null;   // null: 기본 화면, 'crop': 사진 위치 맞추기, 'item': 본 것 추가·수정
 let form = null;  // 본 것 입력 중인 내용
+let formOriginal = '';
+// 감상 추가·수정 중 적은 게 있으면 묻고 돌아가기
+function leaveForm() {
+  const back = () => { form = null; sub = null; renderEditor(); };
+  if (form && JSON.stringify(form) !== formOriginal) {
+    ask(form.id ? '고친 내용을 저장하지 않고 돌아갈까요?' : '추가하지 않고 돌아갈까요?', [{ label: '취소', value: false }, { label: '돌아가기', value: true, cls: 'strong' }])
+      .then(ok => { if (ok) back(); });
+  } else back();
+}
 let crop = null;  // 위치 맞추는 중인 값
 let delArmed = false;
 let moreOpen = false;
@@ -330,9 +440,11 @@ function loadDraft(key) {
 
 function openEditor(key) {
   $('#sheet').onclick = null;
+  $('#sheet').ontouchstart = $('#sheet').ontouchend = null;
   const existing = state.days.get(key);
   loadDraft(key);
   showSheet('', () => {
+    if (sub === 'item') { leaveForm(); return false; }
     if (sub) { sub = null; form = null; crop = null; renderEditor(); return false; }
     if (isDirty()) {
       ask('저장하지 않고 닫을까요?', [{ label: '취소', value: false }, { label: '닫기', value: true, cls: 'strong' }])
@@ -381,7 +493,7 @@ function renderEditor() {
     <div class="m-label">기간</div>
     <div class="m-card m-trip">
       <button class="m-switchrow" data-act="link" role="switch" aria-checked="${!!draft.link}"><span>전날과 이어짐</span><i class="m-switch ${draft.link ? 'on' : ''}"></i></button>
-      ${trip ? `<div class="m-tripname"><input id="tripName" maxlength="20" placeholder="이름 (예: 시드니 여행)" value="${esc(tripNameEdit ?? trip.name)}"><span>${trip.index}일째</span></div>` : ''}
+      ${trip ? `<div class="m-tripname"><input id="tripName" maxlength="20" placeholder="기간 이름" value="${esc(tripNameEdit ?? trip.name)}"><span>${trip.index}일째</span></div>` : ''}
     </div>
     <div class="m-label">감상</div>
     <div class="m-card m-shelf">
@@ -547,14 +659,15 @@ $('#sheet').addEventListener('click', async e => {
       sub = null; crop = null; renderEditor(); break;
 
     // 본 것
-    case 'open-form': form = { id: null, kind: null, title: '', cover: null, color: null, rating: 0, memo: '' }; sub = 'item'; renderEditor(); break;
+    case 'open-form': form = { id: null, kind: null, title: '', cover: null, color: null, rating: 0, memo: '' }; formOriginal = JSON.stringify(form); sub = 'item'; renderEditor(); break;
     case 'edit-item': {
       const it = draft.items.find(i => i.id === btn.dataset.id);
       if (!it) return;
       form = { ...it, kind: it.kind ? normKind(it.kind) : null };
+      formOriginal = JSON.stringify(form);
       sub = 'item'; renderEditor(); break;
     }
-    case 'close-form': form = null; sub = null; renderEditor(); break;
+    case 'close-form': leaveForm(); break;
     case 'kind': form.kind = form.kind === btn.dataset.kind ? null : btn.dataset.kind; renderEditor(); break;
     case 'rate': { const n = Number(btn.dataset.n); form.rating = form.rating === n ? 0 : n; renderEditor(); break; }
     case 'cover': $('#coverInput').click(); break;
