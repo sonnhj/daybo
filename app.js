@@ -13,6 +13,18 @@ const KINDS = [
 const normKind = id => (id === 'movie' || id === 'drama') ? 'video' : id;
 const kindOf = id => KINDS.find(k => k.id === normKind(id)) || KINDS[KINDS.length - 1];
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+// 아이콘: Lucide (ISC 라이선스)
+const svg = d => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  left: svg('<path d="m15 18-6-6 6-6"/>'),
+  right: svg('<path d="m9 18 6-6-6-6"/>'),
+  plus: svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+  pen: svg('<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/>'),
+  star: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9Z"/></svg>',
+  image: svg('<path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/>'),
+};
 const MAX_TEXT = 200;
 
 const $ = sel => document.querySelector(sel);
@@ -53,6 +65,7 @@ function isEmpty(day) {
 // ---------- 연력 그리기 ----------
 function renderBoard() {
   $('#yearTitle').textContent = state.year;
+  $('#todayDate').textContent = dateLabel(todayKey());
   const today = todayKey();
   const [ty, tm] = today.split('-').map(Number);
   const board = $('#board');
@@ -125,10 +138,9 @@ $('#board').addEventListener('click', e => {
   if (!cell) return;
   const key = cell.dataset.key;
   if (key > todayKey()) { toast('아직 오지 않은 날이에요'); return; }
-  const day = state.days.get(key);
-  if (day) openView(key);
-  else openEditor(key);
+  openView(key);
 });
+$('#todayBtn').addEventListener('click', () => openEditor(todayKey()));
 
 $('#prevYear').addEventListener('click', () => { state.year--; renderBoard(); });
 $('#nextYear').addEventListener('click', () => { state.year++; renderBoard(); });
@@ -137,6 +149,7 @@ $('#menuBtn').addEventListener('click', openMenu);
 // ---------- 시트 공통 ----------
 let onSheetClose = null;
 function showSheet(html, onClose) {
+  $('#sheet').className = 'sheet';
   $('#sheet').innerHTML = `<div class="grabber"></div>${html}`;
   $('#sheet').classList.remove('hidden');
   $('#overlay').classList.remove('hidden');
@@ -147,7 +160,7 @@ function showSheet(html, onClose) {
 function hideSheet() {
   draft = null;
   $('#sheet').classList.add('hidden');
-  $('#sheet').classList.remove('tall-sheet');
+  $('#sheet').classList.remove('tall-sheet', 'm', 'm-view');
   $('#overlay').classList.add('hidden');
   $('#sheet').innerHTML = '';
   onSheetClose = null;
@@ -187,59 +200,72 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.remove(), 1800);
 }
 
-// ---------- 보기 (지난 날 칸을 누르면) ----------
+// ---------- 보기 (칸을 누르면 항상 이 화면부터) ----------
 function openView(key, askDelete = false) {
+  draft = null;
   const day = state.days.get(key);
-  const vlook = lookOf(day);
-  const preview = vlook === 'cover' || !vlook ? ''
-    : vlook === 'photo'
-    ? `<div class="preview has photo"><img src="${day.photo}" style="${dayPhotoStyle(day)}" alt=""></div>`
-    : `<div class="preview has" style="background:${day.color}"></div>`;
-  const items = day.items.length
-    ? `<div class="section-title">감상 기록</div><div class="shelf">${day.items.map(viewCardHTML).join('')}</div>`
-    : '';
+  const isToday = key === todayKey();
+  let body;
+  if (!day) {
+    body = `<div class="m-empty"><button class="m-chip k big" data-act="edit">${ICON.pen}기록하기</button></div>`;
+  } else {
+    const hero = day.photo
+      ? `<div class="m-hero"><img src="${day.photo}" style="${dayPhotoStyle(day)}" alt=""></div>`
+      : day.color && !day.items.length ? `<div class="m-hero color" style="background:${day.color}"></div>` : '';
+    const text = day.text ? `<div class="m-card m-text">${esc(day.text)}</div>` : '';
+    const items = day.items.length ? `<div class="m-label">감상</div><div class="m-list">${day.items.map(viewRowHTML).join('')}</div>` : '';
+    body = hero + text + items;
+  }
   showSheet(`
-    <div class="sheet-head">
-      <button class="text-btn" data-act="close">닫기</button>
-      <span class="spacer"></span><h2>${dateLabel(key)}</h2><span class="spacer"></span>
-      <button class="text-btn quiet" data-act="ask-delete">지우기</button>
+    <div class="m-top">
+      <button class="m-circle" data-act="close" aria-label="닫기">${ICON.x}</button>
+      ${day ? `<div class="m-top-r"><button class="m-chip" data-act="ask-delete">지우기</button><button class="m-chip" data-act="edit">수정</button></div>` : ''}
     </div>
     ${askDelete ? `
-      <div class="confirm-bar">
+      <div class="m-confirm">
         <span>이 날 기록을 모두 지울까요?</span>
-        <button class="chip-btn small" data-act="cancel-delete">취소</button>
-        <button class="chip-btn small danger" data-act="do-delete">지우기</button>
+        <button class="m-chip" data-act="cancel-delete">취소</button>
+        <button class="m-chip k" data-act="do-delete">지우기</button>
       </div>` : ''}
-    ${preview}
-    <div class="view-text ${day.text ? '' : 'view-empty'}">${day.text ? esc(day.text) : '남긴 글 없음'}</div>
-    ${items}
-    <button class="big-btn ghost" data-act="edit">수정</button>
+    <div class="m-body">${body}</div>
+    <div class="m-datebar">
+      <button class="m-circle" data-act="vprev" aria-label="전날">${ICON.left}</button>
+      <b>${dateLabel(key)}</b>
+      <button class="m-circle" data-act="vnext" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${ICON.right}</button>
+    </div>
   `);
+  $('#sheet').classList.add('m', 'm-view');
   $('#sheet').onclick = async e => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.act;
     if (act === 'close') hideSheet();
     if (act === 'edit') openEditor(key);
+    if (act === 'vprev' || act === 'vnext') {
+      const k = shiftDate(key, act === 'vprev' ? -1 : 1);
+      if (k > todayKey()) return;
+      if (Number(k.slice(0, 4)) !== state.year) { state.year = Number(k.slice(0, 4)); renderBoard(); }
+      openView(k);
+    }
     if (act === 'ask-delete') openView(key, true);
     if (act === 'cancel-delete') openView(key);
     if (act === 'do-delete') {
       await deleteDay(key);
       state.days.delete(key);
-      hideSheet();
       renderBoard();
+      openView(key);
       toast('지웠어요');
     }
   };
 }
 
-function viewCardHTML(item) {
+function viewRowHTML(item) {
   const k = kindOf(item.kind);
-  const stars = item.rating ? '★'.repeat(item.rating) : '';
+  const stars = item.rating ? ' · ' + '★'.repeat(item.rating) : '';
   return `
-    <div class="card">
-      ${coverHTML(item, 'art')}
-      <span class="t">${esc(item.title)}</span>
-      ${stars ? `<span class="s">${stars}</span>` : ''}
-      ${item.memo ? `<span class="m">${esc(item.memo)}</span>` : ''}
+    <div class="m-row">
+      ${coverHTML(item, 'm-thumb')}
+      <div class="m-row-t"><b>${esc(item.title)}</b><small>${item.kind ? k.label : '기타'}${stars}</small>${item.memo ? `<span>${esc(item.memo)}</span>` : ''}</div>
     </div>`;
 }
 
@@ -292,7 +318,7 @@ function openEditor(key) {
       return false;
     }
   });
-  $('#sheet').classList.add('tall-sheet');
+  $('#sheet').classList.add('m');
   renderEditor();
   if (!existing) setTimeout(() => $('#text')?.focus(), 250);
 }
@@ -304,75 +330,53 @@ function renderEditor() {
   const look = lookOf(draft);
   const many = draft.items.length > 1;
 
+  // 감상 표지들 · 사진 · 색 6개를 같은 크기 칸으로 한 줄에
   const tiles = [];
-  if (f) tiles.push(`<button class="look ${look === 'cover' ? 'on' : ''}" data-act="pick-cover" aria-label="표지">
-      <span class="tile cover-tile">${coverHTML(f, 'mini')}</span><span class="cap">표지</span></button>`);
+  draft.items.forEach(it => tiles.push(`<button class="sw img ${look === 'cover' && f?.id === it.id ? 'on' : ''}" data-act="pick-cover" data-id="${it.id}" aria-label="${esc(it.title)} 표지">${coverHTML(it, 'mini')}<span class="tag">${ICON.star}</span></button>`));
   tiles.push(draft.photo
-    ? `<button class="look ${look === 'photo' ? 'on' : ''}" data-act="pick-photo" aria-label="사진">
-        <span class="tile "><img src="${draft.photo}" style="${dayPhotoStyle(draft)}" alt=""></span><span class="cap">사진</span></button>`
-    : `<button class="look" data-act="photo" aria-label="사진 올리기">
-        <span class="tile empty ">＋</span><span class="cap">사진</span></button>`);
-  PALETTE.forEach(c => tiles.push(`<button class="look ${look === 'color' && draft.color === c ? 'on' : ''}" data-act="color" data-color="${c}" aria-label="색">
-      <span class="tile " style="background:${c}"></span></button>`));
-
-  const lookNote = look === 'photo'
-    ? `<div class="look-note">한 번 더 누르면 위치 조정</div>`
-    : '';
+    ? `<button class="sw img ${look === 'photo' ? 'on' : ''}" data-act="pick-photo" aria-label="사진"><img src="${draft.photo}" style="${dayPhotoStyle(draft)}" alt=""><span class="tag">${ICON.image}</span></button>`
+    : `<button class="sw add" data-act="photo" aria-label="사진 올리기">${ICON.image}</button>`);
+  PALETTE.forEach(c => tiles.push(`<button class="sw ${look === 'color' && draft.color === c ? 'on' : ''}" data-act="color" data-color="${c}" style="--c:${c}" aria-label="색"></button>`));
+  const lookHint = look === 'photo' && draft.photo ? '<p class="m-hint">사진 · 한 번 더 누르면 위치 조정이나 다른 사진으로 바꾸기</p>' : '';
 
   const cards = draft.items.map(it => `
-    <button class="card" data-act="edit-item" data-id="${it.id}">
-      ${coverHTML(it, 'art')}
-      <span class="t">${esc(it.title)}</span>
+    <button class="m-bk" data-act="edit-item" data-id="${it.id}">
+      ${coverHTML(it, 'm-cv')}
+      <span>${esc(it.title)}</span>
     </button>`).join('');
+  const isToday = draft.date === todayKey();
 
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
-    <div class="sheet-head">
-      <button class="text-btn" data-act="cancel">닫기</button>
-      <span class="spacer"></span>
-      <div class="date-nav">
-        <button class="icon-btn" data-act="prev-day" aria-label="전날">‹</button>
-        <label class="date-pick"><h2>${dateLabel(draft.date)}</h2><input type="date" id="datePick" value="${draft.date}" max="${todayKey()}" aria-label="날짜 고르기"></label>
-        <button class="icon-btn" data-act="next-day" aria-label="다음 날" ${draft.date >= todayKey() ? 'disabled' : ''}>›</button>
-      </div>
-      <span class="spacer"></span>
-      <button class="text-btn primary" data-act="save">저장</button>
+    <div class="m-nav">
+      <button class="m-circle" data-act="cancel" aria-label="닫기">${ICON.x}</button>
+      <div class="m-title">${dateLabel(draft.date)}</div>
+      <button class="m-chip k" data-act="save">저장</button>
     </div>
-    <section class="blk">
-      <div class="blk-title">달력 칸</div>
-      <div class="looks">${tiles.join('')}</div>
-      ${lookNote}
-    </section>
-    <section class="blk seen">
-      <div class="blk-title">감상 기록</div>
-      <div class="shelf">
-        ${cards}
-        <button class="card add" data-act="open-form" aria-label="감상 기록 추가"><span class="art">＋</span><span class="t">추가</span></button>
-      </div>
-    </section>
-    <div class="write">
-      <div class="write-head">
-        <span>${draft.date === todayKey() ? '오늘 하루' : '이 날 하루'}</span>
-        <span class="counter" id="counter">${draft.text.length}/${MAX_TEXT}</span>
-      </div>
-      <textarea id="text" maxlength="${MAX_TEXT}" placeholder="${draft.date === todayKey() ? '오늘 하루는 어땠어요?' : '이 날은 어땠어요?'}">${esc(draft.text)}</textarea>
+    <div class="m-label">달력 칸</div>
+    <div class="m-card m-looks"><div class="swatches" style="--n:${tiles.length}">${tiles.join('')}</div>${lookHint}</div>
+    <div class="m-label">감상</div>
+    <div class="m-card m-shelf">
+      ${cards}
+      <button class="m-bk add" data-act="open-form" aria-label="감상 추가"><span class="m-cv">${ICON.plus}</span><span>추가</span></button>
     </div>
+    <div class="m-label m-label-row"><span>${isToday ? '오늘 하루' : '하루'}</span><span id="counter">${draft.text.length}/${MAX_TEXT}</span></div>
+    <textarea id="text" class="m-card m-write" maxlength="${MAX_TEXT}" placeholder="${isToday ? '오늘 하루는 어땠어요?' : '이 날은 어땠어요?'}">${esc(draft.text)}</textarea>
   `;
   $('#text').addEventListener('input', e => {
     draft.text = e.target.value;
     $('#counter').textContent = `${draft.text.length}/${MAX_TEXT}`;
   });
-  $('#datePick').addEventListener('change', e => { if (e.target.value) goToDate(e.target.value); });
 }
 
 // 사진 위치 맞추기: 연력 칸과 같은 비율의 틀에서 끌어서 맞춘다
 function renderCrop() {
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
-    <div class="sheet-head">
-      <button class="text-btn" data-act="crop-cancel">취소</button>
-      <span class="spacer"></span><div class="head-title"><h2>사진 위치 맞추기</h2><span class="head-date">${dateLabel(draft.date)}</span></div><span class="spacer"></span>
-      <button class="text-btn primary" data-act="crop-done">완료</button>
+    <div class="m-nav">
+      <button class="m-circle" data-act="crop-cancel" aria-label="돌아가기">${ICON.left}</button>
+      <div class="m-title">사진 위치<small>${dateLabel(draft.date)}</small></div>
+      <button class="m-chip k" data-act="crop-done">완료</button>
     </div>
     <div class="crop-frame" id="pv"><img id="pvImg" src="${draft.photo}" style="${photoStyle(crop, crop.z)}" alt="" draggable="false"></div>
     <div class="look-note center">끌어서 위치 · 두 손가락으로 확대</div>
@@ -423,38 +427,37 @@ function setupPan() {
   box.addEventListener('pointercancel', end);
 }
 
-// 본 것 추가·수정 화면
+// 감상 추가·수정: 같은 시트 안에서 넘어간다
 function renderItemForm() {
   const editing = !!form.id;
-  const many = draft.items.length > 1;
   $('#sheet').innerHTML = `
     <div class="grabber"></div>
-    <div class="sheet-head">
-      <button class="text-btn" data-act="close-form">취소</button>
-      <span class="spacer"></span><div class="head-title"><h2>${editing ? '감상 기록' : '감상 기록 추가'}</h2><span class="head-date">${dateLabel(draft.date)}</span></div><span class="spacer"></span>
-      <button class="text-btn primary ${form.title.trim() ? '' : 'dim'}" id="itemDone" data-act="item-done">${editing ? '완료' : '추가'}</button>
+    <div class="m-nav">
+      <button class="m-circle" data-act="close-form" aria-label="돌아가기">${ICON.left}</button>
+      <div class="m-title">${editing ? '감상' : '감상 추가'}<small>${dateLabel(draft.date)}</small></div>
+      <button class="m-chip k ${form.title.trim() ? '' : 'dim'}" id="itemDone" data-act="item-done">${editing ? '완료' : '추가'}</button>
     </div>
-    <div class="item-edit">
-      <button class="cover-big" data-act="cover">${form.cover ? `<img src="${form.cover}" alt="">` : '<span>표지<br>사진</span>'}</button>
-      <div class="fields">
-        <input type="text" id="itemTitle" placeholder="제목" value="${esc(form.title)}" maxlength="80">
-        <div class="kinds">
-          ${KINDS.map(k => `<button class="chip-btn small ${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
+    <div class="m-form">
+      <button class="m-cover" data-act="cover">${form.cover ? `<img src="${form.cover}" alt="">` : `<span>${ICON.image}표지 넣기</span>`}</button>
+      <div class="m-fields">
+        <input type="text" id="itemTitle" class="m-input" placeholder="제목" value="${esc(form.title)}" maxlength="80">
+        <div class="m-seg">
+          ${KINDS.map(k => `<button class="${form.kind === k.id ? 'on' : ''}" data-act="kind" data-kind="${k.id}">${k.label}</button>`).join('')}
         </div>
-        <div class="row rating">
-          ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">★</button>`).join('')}
+        <div class="m-stars">
+          ${[1, 2, 3, 4, 5].map(n => `<button class="${form.rating >= n ? 'on' : ''}" data-act="rate" data-n="${n}" aria-label="별 ${n}개">${ICON.star}</button>`).join('')}
         </div>
       </div>
     </div>
-    <input type="text" id="itemMemo" class="memo" placeholder="한 줄 감상" value="${esc(form.memo)}" maxlength="100">
-    ${editing && many ? `<button class="chip-btn ${draft.featured === form.id ? 'on' : ''}" data-act="feature" style="margin-top:14px">${draft.featured === form.id ? '✓ 달력에 보이는 중' : '달력에 이 표지 보이기'}</button>` : ''}
-    ${editing ? `<button class="link-danger" data-act="remove-item">${form.delArmed ? '한 번 더 눌러서 지우기' : '지우기'}</button>` : ''}
+    <div class="m-label m-label-row"><span>한 줄 감상</span><span id="memoCount">${(form.memo || '').length}/100</span></div>
+    <textarea id="itemMemo" class="m-card m-memo" rows="2" placeholder="어땠어요?" maxlength="100">${esc(form.memo)}</textarea>
+    ${editing ? `<button class="m-rowbtn ${form.delArmed ? 'armed' : ''}" data-act="remove-item">${form.delArmed ? '한 번 더 눌러서 지우기' : '이 감상 지우기'}</button>` : ''}
   `;
   $('#itemTitle').addEventListener('input', e => {
     form.title = e.target.value;
     $('#itemDone').classList.toggle('dim', !form.title.trim());
   });
-  $('#itemMemo').addEventListener('input', e => { form.memo = e.target.value; });
+  $('#itemMemo').addEventListener('input', e => { form.memo = e.target.value; $('#memoCount').textContent = `${form.memo.length}/100`; });
   if (!editing) setTimeout(() => $('#itemTitle')?.focus(), 50);
 }
 
@@ -493,12 +496,10 @@ $('#sheet').addEventListener('click', async e => {
   if (act !== 'delete-day' && act !== 'more') moreOpen = false;
   switch (act) {
     case 'cancel': requestClose(); break;
-    case 'prev-day': goToDate(shiftDate(draft.date, -1)); break;
-    case 'next-day': goToDate(shiftDate(draft.date, 1)); break;
     case 'save': await saveDraft(); break;
 
     // 연력 칸
-    case 'pick-cover': draft.cellLook = 'cover'; renderEditor(); break;
+    case 'pick-cover': draft.featured = btn.dataset.id || draft.featured; draft.cellLook = 'cover'; renderEditor(); break;
     case 'pick-photo':
       if (lookOf(draft) === 'photo') openCrop();
       else { draft.cellLook = 'photo'; renderEditor(); }
@@ -686,7 +687,7 @@ $('#importInput').addEventListener('change', async e => {
 function openMenu() {
   draft = null;
   showSheet(`
-    <div class="sheet-head"><h2>메뉴</h2><span class="spacer"></span><button class="text-btn" data-act="close">닫기</button></div>
+    <div class="sheet-head"><button class="text-btn" data-act="close">닫기</button><span class="spacer"></span><h2>메뉴</h2><span class="spacer"></span><span class="text-btn" aria-hidden="true"></span></div>
     <div class="menu-list">
       <button data-act="export">백업 파일 만들기<span class="desc">${lastBackupText()}</span></button>
       <button data-act="import">백업 파일 불러오기<span class="desc">다른 폰으로 옮기거나 되살릴 때</span></button>
@@ -734,7 +735,7 @@ async function start() {
   }
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 }
 start();
